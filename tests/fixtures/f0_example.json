@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "world_id": "world:SYNF0EXAMPLE",
+  "experiment": {
+    "schema_version": 1,
+    "model": {
+      "id": "F0",
+      "version": "1",
+      "namespace": "f0-reference-v1"
+    },
+    "seed": 8364102,
+    "calendar": {
+      "mic": "XNYS",
+      "origin": "2023-11-22",
+      "range_start": "2023-05-01",
+      "range_end": "2025-12-31",
+      "version": "sdo-us-regular-v1"
+    },
+    "horizon": 16,
+    "warmup": {
+      "sessions": 1,
+      "quarters": 0
+    },
+    "universe": [
+      {
+        "entity_id": "exchange:XNYS",
+        "kind": "exchange",
+        "description": "NYSE calendar for fictional venues"
+      },
+      {
+        "entity_id": "sector:XLK",
+        "kind": "sector",
+        "description": "Fictional technology"
+      },
+      {
+        "entity_id": "sector:XLF",
+        "kind": "sector",
+        "description": "Fictional finance role"
+      },
+      {
+        "entity_id": "issuer:SYN000001",
+        "kind": "issuer",
+        "description": "Fictional issuer 1",
+        "exists_from": "2023-01-01",
+        "exists_to": null
+      },
+      {
+        "entity_id": "listing:SYN000001:XNYS",
+        "kind": "listing",
+        "issuer_id": "issuer:SYN000001",
+        "exchange_id": "exchange:XNYS",
+        "sector_id": "sector:XLK",
+        "symbol": "SYN000001",
+        "currency": "USD",
+        "description": "Fictional listing 1",
+        "exists_from": "2023-01-01",
+        "exists_to": null
+      },
+      {
+        "entity_id": "issuer:SYN000002",
+        "kind": "issuer",
+        "description": "Fictional issuer 2",
+        "exists_from": "2023-01-01",
+        "exists_to": null
+      },
+      {
+        "entity_id": "listing:SYN000002:XNYS",
+        "kind": "listing",
+        "issuer_id": "issuer:SYN000002",
+        "exchange_id": "exchange:XNYS",
+        "sector_id": "sector:XLK",
+        "symbol": "SYN000002",
+        "currency": "USD",
+        "description": "Fictional listing 2",
+        "exists_from": "2023-01-01",
+        "exists_to": null
+      },
+      {
+        "entity_id": "issuer:SYN000003",
+        "kind": "issuer",
+        "description": "Fictional issuer 3",
+        "exists_from": "2023-01-01",
+        "exists_to": null
+      },
+      {
+        "entity_id": "listing:SYN000003:XNYS",
+        "kind": "listing",
+        "issuer_id": "issuer:SYN000003",
+        "exchange_id": "exchange:XNYS",
+        "sector_id": "sector:XLF",
+        "symbol": "SYN000003",
+        "currency": "USD",
+        "description": "Fictional listing 3",
+        "exists_from": "2023-01-01",
+        "exists_to": null
+      }
+    ],
+    "stream_version": "sdo-rng-v1"
+  }
+}

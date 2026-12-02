@@ -56,6 +56,11 @@ def main():
             for group in report["optional"].values()
             for entry in group.values()
         )
+        here = Path(__file__).resolve().parent
+        probe = run(sys.executable, str(here / "f0_wheel_probe.py"),
+                    str(here / "fixtures/f0_example.json"))
+        assert "F0_WHEEL_SNAPSHOT" in probe
+        print(probe.strip())
     print("Installed wheel smoke passed with a network guard and core-only environment")
 
 
