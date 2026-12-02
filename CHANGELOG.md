@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the F0 reference market, native fictional OHLCV and resumable market state.
+
 - Add the SDO-03B configuration, fictional identity, calendar, semantic stream, checkpoint and private artifact foundation.
 
 ## 0.1.0.dev0
