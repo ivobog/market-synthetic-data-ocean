@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
-  "world_id": "world:SYNF0EXAMPLE",
+  "world_id": "world:SYNF4REXAMPLE",
+  "mode": "bars",
   "experiment": {
     "schema_version": 1,
     "model": {
