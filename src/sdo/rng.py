@@ -163,7 +163,11 @@ class SemanticStream:
                 raise ValueError("Checkpoint cursor mismatch")
             state = _validate_state(data["state"])
             stream = cls(key)
-            stream.generator.bit_generator.state = state
+            bit_generator = stream.generator.bit_generator
+            expected_increment = bit_generator.state["state"]["inc"]
+            if state["state"]["inc"] != expected_increment:
+                raise ValueError("Checkpoint increment does not match the semantic key")
+            bit_generator.state = state
             return stream, cursor
         except (TypeError, ValueError, OverflowError) as exc:
             raise RandomStreamError(str(exc)) from exc

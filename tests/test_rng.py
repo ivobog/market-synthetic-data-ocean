@@ -89,6 +89,23 @@ def test_checkpoint_rejects_resealed_malformed_state(mutation):
         SemanticStream.restore(key(), _sign(raw | mutation))
 
 
+def test_checkpoint_rejects_resealed_state_from_a_different_stream():
+    key_a = key()
+    key_b = SemanticKey(0, "fictional", "issuer", "issuer:SYN1", "observation")
+    stream_a = SemanticStream(key_a)
+    stream_b = SemanticStream(key_b)
+    stream_a.generator.integers(0, 16, dtype=np.uint32)
+    stream_b.generator.integers(0, 16, dtype=np.uint32)
+
+    checkpoint = json.loads(stream_a.checkpoint(cursor=1))
+    state_b = stream_b.generator.bit_generator.state
+    assert checkpoint["state"]["state"]["inc"] != state_b["state"]["inc"]
+    checkpoint["state"] = state_b
+
+    with pytest.raises(RandomStreamError, match="increment does not match the semantic key"):
+        SemanticStream.restore(key_a, _sign(checkpoint), expected_cursor=1)
+
+
 def test_checkpoint_rejects_corruption_key_cursor_and_missing_fields():
     checkpoint = SemanticStream(key()).checkpoint(cursor=5)
     different = SemanticKey(0, "fictional", "issuer", "issuer:SYN1", "observation")
