@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "market-synthetic-data-ocean"
+version = "0.1.0.dev0"
+description = "Engineering foundation for a synthetic financial-market research system"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = ["numpy", "exchange-calendars"]
+
+[project.optional-dependencies]
+research = ["scipy", "statsmodels"]
+verification = ["arch", "TA-Lib", "hypothesis"]
+adapter = ["polars"]
+
+[project.scripts]
+sdo = "sdo.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sdo"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/docs", "/contracts", "/README.md", "/AGENTS.md", "/CHANGELOG.md", "/uv.lock"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-config --strict-markers"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]

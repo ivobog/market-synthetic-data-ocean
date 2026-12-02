@@ -1,0 +1,63 @@
+"""Exercise the wheel installed in a separate environment with no checkout on sys.path."""
+
+import json
+import os
+import subprocess
+import sys
+import sysconfig
+import tempfile
+from pathlib import Path
+
+NETWORK_GUARD = """
+import sys
+
+def prevent_network(event, args):
+    if event in {
+        "socket.connect", "socket.getaddrinfo", "socket.gethostbyname",
+        "socket.gethostbyaddr", "socket.getnameinfo", "socket.sendto",
+        "subprocess.Popen", "os.system",
+    }:
+        raise AssertionError("SDO attempted an external operation: " + event)
+
+sys.addaudithook(prevent_network)
+"""
+
+
+def main():
+    scripts = Path(sysconfig.get_path("scripts"))
+    distribution = scripts / ("sdo.exe" if os.name == "nt" else "sdo")
+    module = [sys.executable, "-m", "sdo"]
+    with tempfile.TemporaryDirectory() as directory:
+        (Path(directory) / "sitecustomize.py").write_text(NETWORK_GUARD, encoding="utf-8")
+        clean = {**os.environ, "PYTHONPATH": directory}
+
+        def run(*args, expected=0):
+            completed = subprocess.run(
+                args, cwd=directory, env=clean, text=True, capture_output=True, check=False
+            )
+            assert completed.returncode == expected, completed.stderr
+            assert not completed.stderr, completed.stderr
+            return completed.stdout
+
+        run(
+            sys.executable, "-c",
+            "import pathlib, sys, sdo; assert pathlib.Path(sdo.__file__).is_relative_to(sys.prefix)"
+        )
+        assert "doctor" in run(distribution, "--help")
+        assert "doctor" in run(*module, "--help")
+        assert run(distribution, "--version") == run(*module, "--version") == "sdo 0.1.0.dev0\n"
+        assert "Core environment ready" in run(distribution, "doctor")
+        raw = run(distribution, "doctor", "--json")
+        assert raw == run(*module, "doctor", "--json")
+        report = json.loads(raw)
+        assert report["ready"] is True
+        assert all(
+            not entry["available"]
+            for group in report["optional"].values()
+            for entry in group.values()
+        )
+    print("Installed wheel smoke passed with a network guard and core-only environment")
+
+
+if __name__ == "__main__":
+    main()

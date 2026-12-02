@@ -1,0 +1,134 @@
+layout,ordinal,physical_header,canonical_binding,adapter_kind,adapter_role,proposed_stage,mapping_or_withholding_rule
+stock,1,Symbol,listing_symbol,text,identity,CORE,fictional stable symbol from entity master
+stock,2,Description,name,text,identity,CORE,fictional description; benchmark role explicit
+stock,3,Exchange,listing_exchange,text,identity,CORE,adapter alias for MIC
+stock,4,Sector,sector_factset,text,context,CORE,audited compatibility classification; generic sector role only
+stock,5,Industry,industry_factset,text,context,CORE,audited compatibility classification; no sector-specific accounting claim
+stock,6,ISIN,issue_isin,text,context,WITHHELD,blank; no fabricated valid security identifier
+stock,7,"Operating margin %, Trailing 12 months",operating_margin_ttm,rate,required_scoring,INTEGRATED,100*TTM EBIT / TTM revenue
+stock,8,"Free cash flow margin %, Trailing 12 months",fcf_margin_ttm,rate,required_scoring,INTEGRATED,100*TTM FCF / TTM revenue
+stock,9,"Revenue growth %, TTM YoY",sales_growth_ttm_yoy,rate,required_scoring,INTEGRATED,100*TTM revenue YoY growth; positive prior denominator
+stock,10,"Total revenue, Trailing 12 months",revenue_ttm,number,required_scoring,INTEGRATED,TTM revenue
+stock,11,"Total revenue, Trailing 12 months - Currency",currency.revenue_ttm,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,12,"Net debt, Quarterly",net_debt,number,required_scoring,INTEGRATED,latest disclosed debt minus cash
+stock,13,"Net debt, Quarterly - Currency",currency.net_debt,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,14,"EBITDA, Trailing 12 months",ebitda_ttm,number,required_scoring,INTEGRATED,TTM EBITDA
+stock,15,"EBITDA, Trailing 12 months - Currency",currency.ebitda_ttm,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,16,"Net debt to EBITDA ratio, Trailing 12 months",provider_net_debt_ebitda,number,diagnostic,INTEGRATED,net debt / positive TTM EBITDA; synthetic convention
+stock,17,"Total revenue, Annual",sales_0,number,required_scoring,INTEGRATED,latest disclosed complete FY revenue
+stock,18,"Total revenue, Annual - Currency",currency.sales_0,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,19,"Net margin %, Annual",margin_0,rate,required_scoring,INTEGRATED,100*FY0 NI/FY0 revenue
+stock,20,"Net income, Annual",ni_0,number,diagnostic,INTEGRATED,FY0 NI
+stock,21,"Net income, Annual - Currency",currency.ni_0,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,22,"Revenue estimate, Annual",sales_f,number,required_scoring,INTEGRATED,"FY1 revenue forecast, same vintage as NI"
+stock,23,"Revenue estimate, Annual - Currency",currency.sales_f,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,24,"Net income estimate, Annual",ni_f,number,required_scoring,INTEGRATED,FY1 NI forecast
+stock,25,"Net income estimate, Annual - Currency",currency.ni_f,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,26,"Revenue estimate, Quarterly",sales_fq,number,diagnostic,INTEGRATED,next quarter target revenue consensus
+stock,27,"Revenue estimate, Quarterly - Currency",currency.sales_fq,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,28,"Net income estimate, Quarterly",ni_fq,number,diagnostic,INTEGRATED,next quarter target NI consensus; same target and basis
+stock,29,"Net income estimate, Quarterly - Currency",currency.ni_fq,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,30,"Earnings yield %, Trailing 12 months",earnings_yield_ttm,rate,required_scoring,INTEGRATED,100*TTM NI / current cap
+stock,31,"Free cash flow, Trailing 12 months",fcf_ttm,number,required_scoring,INTEGRATED,TTM CFO minus capex
+stock,32,"Free cash flow, Trailing 12 months - Currency",currency.fcf_ttm,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,33,Market capitalization,equity_value,number,required_scoring,INTEGRATED,close * known outstanding shares (base units)
+stock,34,Market capitalization - Currency,currency.equity_value,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,35,Price,close,number,required_scoring,CORE,qualified completed close or proxy NAV price
+stock,36,Price - Currency,currency.close,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,37,"Simple moving average, 50, 1 day",sma50,number,required_scoring,CORE,SMA50
+stock,38,"Simple moving average, 200, 1 day",sma200,number,required_scoring,CORE,SMA200
+stock,39,"Simple moving average, 20, 1 day",sma20,number,diagnostic,CORE,SMA20
+stock,40,"Average true range %, 14, 1 day",atrp,rate,required_scoring,CORE,100*ATR14/close
+stock,41,"Relative strength index, 14, 1 day",rsi,number,required_scoring,CORE,RSI14 points
+stock,42,"Price change %, 1 day",tech_day_return,rate,optional_scoring,CORE,100*simple return(1)
+stock,43,"Relative volume, 1 day",tech_rvol,number,optional_scoring,CORE,current V / prior 20 session mean V
+stock,44,"Donchian channels, 20, 1 day, Upper",range_high,number,optional_scoring,CORE,Donchian20 inclusive H
+stock,45,"Donchian channels, 20, 1 day, Lower",range_low,number,optional_scoring,CORE,Donchian20 inclusive L
+stock,46,"High, 1 month",rolling_high_1m,number,diagnostic,CORE,21-session inclusive max H
+stock,47,"High, 1 month - Currency",currency.rolling_high_1m,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,48,"Low, 1 month",rolling_low_1m,number,diagnostic,CORE,21-session inclusive min L
+stock,49,"Low, 1 month - Currency",currency.rolling_low_1m,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,50,"High, 52 weeks",rolling_high_52w,number,diagnostic,CORE,252-session inclusive max H
+stock,51,"High, 52 weeks - Currency",currency.rolling_high_52w,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,52,"Low, 52 weeks",rolling_low_52w,number,diagnostic,CORE,252-session inclusive min L
+stock,53,"Low, 52 weeks - Currency",currency.rolling_low_52w,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,54,"Performance %, 1 week",stock_r1w,rate,context,CORE,100*simple return(5)
+stock,55,"Performance %, 1 month",stock_r1m,rate,context,CORE,100*simple return(21)
+stock,56,"Performance %, 3 months",stock_r3m,rate,context,CORE,100*simple return(63)
+stock,57,"Performance %, 1 year",stock_r1y,rate,context,CORE,100*simple return(252)
+stock,58,"Earnings per share diluted growth %, TTM YoY",eps_growth_ttm,rate,diagnostic,WITHHELD,diluted EPS header; unavailable until qualified equivalence or dilution
+stock,59,"EBITDA growth %, TTM YoY",ebitda_growth_ttm,rate,diagnostic,INTEGRATED,100*TTM EBITDA YoY growth; positive prior denominator
+stock,60,"Free cash flow growth %, TTM YoY",fcf_growth_ttm,rate,diagnostic,INTEGRATED,100*TTM FCF YoY growth; positive prior denominator
+stock,61,Enterprise value,enterprise_value,number,diagnostic,INTEGRATED,cap + disclosed debt - disclosed cash
+stock,62,Enterprise value - Currency,currency.enterprise_value,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,63,"EBITDA estimate, Next 12 months",ebitda_ntm,number,optional_scoring,INTEGRATED,NTM EBITDA forecast for next four declared target quarters
+stock,64,"EBITDA estimate, Next 12 months - Currency",currency.ebitda_ntm,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,65,Enterprise value to EBITDA ratio forward,forward_ev_ebitda,number,diagnostic,INTEGRATED,positive EV / positive NTM EBITDA
+stock,66,Enterprise value to EBIT ratio forward,forward_ev_ebit,number,diagnostic,WITHHELD,requires qualified NTM EBIT
+stock,67,Enterprise value to revenue ratio forward,forward_ev_sales,number,diagnostic,INTEGRATED,positive EV / positive NTM revenue; separate FY1 target
+stock,68,Total common shares outstanding,shares_outstanding,number,context,INTEGRATED,"causally known actual outstanding shares, base share units"
+stock,69,Buyback yield %,buyback_yield,rate,diagnostic,WITHHELD,requires explicit cash/share and provider definition
+stock,70,"Shares buyback ratio %, Annual",shares_buyback_ratio,rate,diagnostic,WITHHELD,requires explicit share action and annual definition
+stock,71,"Total cash dividends paid, Trailing 12 months",cash_dividends_ttm,number,optional_scoring,INTEGRATED,negative TTM dividend cash paid; zero if explicitly no dividends
+stock,72,"Total cash dividends paid, Trailing 12 months - Currency",currency.cash_dividends_ttm,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,73,"Dividend yield %, Trailing 12 months",dividend_yield,rate,context,INTEGRATED,100*positive magnitude TTM dividend cash paid / cap
+stock,74,"Net income, Trailing 12 months",ni_ttm,number,diagnostic,INTEGRATED,TTM NI
+stock,75,"Net income, Trailing 12 months - Currency",currency.ni_ttm,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,76,"Total equity, Quarterly",total_equity,number,diagnostic,INTEGRATED,latest disclosed equity
+stock,77,"Total equity, Quarterly - Currency",currency.total_equity,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,78,"EBITDA interest coverage, Trailing 12 months",interest_coverage,number,diagnostic,INTEGRATED,TTM EBITDA / positive TTM interest
+stock,79,"Price × average volume, 30 days",traded_value_30d,number,diagnostic,CORE,30-session mean close*volume (synthetic definition)
+stock,80,"Price × average volume, 30 days - Currency",currency.traded_value_30d,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,81,Upcoming earnings date,earnings_date,text,diagnostic,INTEGRATED,latest publicly scheduled future earnings date at cutoff
+stock,82,Analyst rating,analyst_rating,text,optional_scoring,WITHHELD,no ratings model
+stock,83,"Earnings per share estimate, Annual",analyst_eps_f,number,context,INTEGRATED,"FY1 EPS forecast, basic basis declared; verify compatibility"
+stock,84,"Earnings per share estimate, Annual - Currency",currency.analyst_eps_f,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,85,Pre-market change %,live_entry_premarket_change,rate,context,WITHHELD,no premarket observations
+stock,86,"Return on invested capital %, Trailing 12 months",roic_ttm,rate,diagnostic,WITHHELD,requires exact invested-capital/tax definition and parity
+stock,87,"Sloan ratio %, Trailing 12 months",sloan_ttm,number,diagnostic,WITHHELD,requires exact denominator and convention
+stock,88,"Momentum, 10, 1 day",momentum10d,number,diagnostic,CORE,close minus close 10 sessions ago
+stock,89,"Free cash flow estimate, Next 12 months",forecast_fcf_ntm,number,diagnostic,WITHHELD,no projected accounting ledger
+stock,90,"Free cash flow estimate, Next 12 months - Currency",currency.forecast_fcf_ntm,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,91,"Dividend payout ratio %, Trailing 12 months",dividend_payout,rate,diagnostic,INTEGRATED,100*positive TTM dividends / positive TTM NI
+stock,92,"EBIT estimate, Next 12 months",ebit_ntm,number,optional_scoring,WITHHELD,no qualified NTM EBIT projection
+stock,93,"EBIT estimate, Next 12 months - Currency",currency.ebit_ntm,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,94,"Gross profit, Trailing 12 months",gross,number,diagnostic,INTEGRATED,TTM gross profit
+stock,95,"Gross profit, Trailing 12 months - Currency",currency.gross,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,96,"Total assets, Quarterly",assets,number,diagnostic,INTEGRATED,latest disclosed assets
+stock,97,"Total assets, Quarterly - Currency",currency.assets,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,98,"Cash flow from operating activities, Trailing 12 months",cfo,number,diagnostic,INTEGRATED,TTM CFO
+stock,99,"Cash flow from operating activities, Trailing 12 months - Currency",currency.cfo,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,100,"Capital expenditures, Trailing 12 months",capex,number,diagnostic,INTEGRATED,TTM positive capex spending; verify adapter polarity
+stock,101,"Capital expenditures, Trailing 12 months - Currency",currency.capex,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,102,"Short-term debt, Quarterly",short_debt,number,diagnostic,WITHHELD,no maturity schedule
+stock,103,"Short-term debt, Quarterly - Currency",currency.short_debt,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,104,"Cash and short-term investments, Quarterly",cash,number,diagnostic,INTEGRATED,latest disclosed cash (no short-term investments in scoped model)
+stock,105,"Cash and short-term investments, Quarterly - Currency",currency.cash,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+stock,106,"Average directional index, 14, 1 day",adx,number,diagnostic,CORE,ADX14 points
+stock,107,"Directional movement index, 14, 1 day, Positive",plus,number,diagnostic,CORE,DI+14 points
+stock,108,"Directional movement index, 14, 1 day, Negative",minus,number,diagnostic,CORE,DI-14 points
+stock,109,"Bollinger Bands, 20, 1 day, Upper",upper,number,diagnostic,CORE,Bollinger20 upper
+stock,110,"Bollinger Bands, 20, 1 day, Lower",lower,number,diagnostic,CORE,Bollinger20 lower
+stock,111,"Bollinger Bands, 20, 1 day, Basis",basis,number,diagnostic,CORE,Bollinger20 SMA20
+stock,112,"Fiscal period end date, Annual",annual,text,diagnostic,INTEGRATED,latest disclosed complete FY period end
+stock,113,"Fiscal period end date, Current",current,text,diagnostic,INTEGRATED,latest disclosed fiscal period end
+etf,1,Symbol,listing_symbol,text,identity,CORE,fictional stable symbol from entity master
+etf,2,Description,name,text,context,CORE,fictional description; benchmark role explicit
+etf,3,Exchange,listing_exchange,text,identity,CORE,adapter alias for MIC
+etf,4,Price,close,number,optional_scoring,CORE,qualified completed close or proxy NAV price
+etf,5,Price - Currency,currency.close,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+etf,6,"Performance %, 1 month",stock_r1m,rate,sector_scoring,CORE,100*simple return(21)
+etf,7,"Performance %, 3 months",stock_r3m,rate,sector_scoring,CORE,100*simple return(63)
+etf,8,"Performance %, 1 week",stock_r1w,rate,context,CORE,100*simple return(5)
+etf,9,"Simple moving average, 50, 1 day",sma50,number,optional_scoring,CORE,SMA50
+etf,10,"Simple moving average, 200, 1 day",sma200,number,optional_scoring,CORE,SMA200
+etf,11,"Relative strength index, 14, 1 day",rsi,number,context,CORE,RSI14 points
+etf,12,"Average true range %, 14, 1 day",atrp,rate,diagnostic,CORE,100*ATR14/close
+etf,13,"Volatility, 1 day",etf_volatility,rate,diagnostic,CORE,100*population SD of 20 daily log returns (synthetic definition)
+etf,14,"Fund flows, 1 month",flow_1m,number,diagnostic,CORE,sum flows last 21 sessions; zero in fixed-unit reference
+etf,15,"Fund flows, 1 month - Currency",currency.flow_1m,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+etf,16,"Fund flows, 3 months",flow_3m,number,diagnostic,CORE,sum flows last 63 sessions; zero in fixed-unit reference
+etf,17,"Fund flows, 3 months - Currency",currency.flow_3m,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior
+etf,18,"NAV performance %, 1 month",nav_performance,rate,diagnostic,CORE,100*NAV simple return(21)
+etf,19,Assets under management,aum,number,diagnostic,CORE,NAV * fund units in USD
+etf,20,Assets under management - Currency,currency.aum,text,currency_companion,COMPANION,USD if parent value available; otherwise blank; verify parser behavior

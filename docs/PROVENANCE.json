@@ -1,0 +1,216 @@
+{
+  "schema_version": 1,
+  "baseline": "Owner-approved SDO-02 consolidated specification v1.0",
+  "sources": {
+    "specification": {
+      "archive": "SDO_02_CONSOLIDATED_SPECIFICATION_v1.0.zip",
+      "sha256": "56e0dcfac97c9d5cab0432ea59aecc3110de749513f8a71313daeca34c3ab699",
+      "manifest": "SDO_02_SPECIFICATION/SHA256SUMS.txt",
+      "verifiedMembers": 22
+    },
+    "r4": {
+      "archive": "SDO_01_RESEARCH_INCREMENT_04.zip",
+      "sha256": "eb8d2747193132b64edc6005d6fe9f06760e42b8842b3a85004476ffa60bde8c",
+      "manifest": "SHA256SUMS.txt",
+      "verifiedMembers": 7
+    },
+    "data01": {
+      "archive": "SDO-01-DATA-01-db19b73.zip",
+      "sha256": "a6fc8fbb1ff4baccf2429a510e37ee6eb07c225a356a136e4d8f223d1f5b927b",
+      "manifest": "SHA256SUMS",
+      "verifiedMembers": 193,
+      "verifiedGitBlobs": 146,
+      "commit": "db19b73a7cb60f92cb04fc1bd1fdbf9f646b300b",
+      "generatorSha256": "4ad72437c14501521fec3e0a207104075700bc4cde7abf65b2a3351f975bbc7c"
+    }
+  },
+  "imports": [
+    {
+      "source_member": "SDO_02_SPECIFICATION/SDO_VISION.md",
+      "destination": "docs/SDO_VISION.md",
+      "source_sha256": "0500da9c8f5e66aef90a70c112d693e23f1685f51e3dbc9a2a1dd9460ee90f34",
+      "destination_sha256": "0500da9c8f5e66aef90a70c112d693e23f1685f51e3dbc9a2a1dd9460ee90f34"
+    },
+    {
+      "source_member": "SDO_02_SPECIFICATION/SDO_DESIGN.md",
+      "destination": "docs/SDO_DESIGN.md",
+      "source_sha256": "d25ebe1b113583bcec2ace0530f0b59a5a960106635f94a8955872db983df6a5",
+      "destination_sha256": "d25ebe1b113583bcec2ace0530f0b59a5a960106635f94a8955872db983df6a5"
+    },
+    {
+      "source_member": "SDO_02_SPECIFICATION/SDO_MATHEMATICAL_REFERENCE.md",
+      "destination": "docs/SDO_MATHEMATICAL_REFERENCE.md",
+      "source_sha256": "fb8a83852fc7ccb98b8ec135ef07f749d0beb39d8c9baf7b77d55855b5d85421",
+      "destination_sha256": "fb8a83852fc7ccb98b8ec135ef07f749d0beb39d8c9baf7b77d55855b5d85421"
+    },
+    {
+      "source_member": "SDO_02_SPECIFICATION/SDO_DATA_CONTRACTS.md",
+      "destination": "docs/SDO_DATA_CONTRACTS.md",
+      "source_sha256": "bf12ce82c96c537c5bfd81465f16fdf063e94ee8a1cc416269b18533a2c4f4b2",
+      "destination_sha256": "bf12ce82c96c537c5bfd81465f16fdf063e94ee8a1cc416269b18533a2c4f4b2"
+    },
+    {
+      "source_member": "SDO_02_SPECIFICATION/SDO_VALIDATION_SPECIFICATION.md",
+      "destination": "docs/SDO_VALIDATION_SPECIFICATION.md",
+      "source_sha256": "420f8d3343b5556479da3c738b324793a794c2e2543988c46102e00839b61953",
+      "destination_sha256": "420f8d3343b5556479da3c738b324793a794c2e2543988c46102e00839b61953"
+    },
+    {
+      "source_member": "SDO_02_SPECIFICATION/SDO_IMPLEMENTATION_ROADMAP.md",
+      "destination": "docs/SDO_IMPLEMENTATION_ROADMAP.md",
+      "source_sha256": "ddc042430925f53bbdf786c38e1bbe48e7bb13ddcc24e126e2a4e7cf63f15f36",
+      "destination_sha256": "ddc042430925f53bbdf786c38e1bbe48e7bb13ddcc24e126e2a4e7cf63f15f36"
+    },
+    {
+      "source_member": "SDO_02_SPECIFICATION/SDO_DECISION_REGISTER.md",
+      "destination": "docs/SDO_DECISION_REGISTER.md",
+      "source_sha256": "af6437375bb1e6746d22814a343d2293b0ab2208a51ddfa2746cf428f8fb34e0",
+      "destination_sha256": "af6437375bb1e6746d22814a343d2293b0ab2208a51ddfa2746cf428f8fb34e0"
+    },
+    {
+      "source_member": "SDO_02_SPECIFICATION/contracts/tvie_stock_headers.csv",
+      "destination": "contracts/tvie_stock_headers.csv",
+      "source_sha256": "3047cb2be7f64490657a79080b49537b4fb492fa1f1bcdaf9a0b83d21a3f964e",
+      "destination_sha256": "3047cb2be7f64490657a79080b49537b4fb492fa1f1bcdaf9a0b83d21a3f964e"
+    },
+    {
+      "source_member": "SDO_02_SPECIFICATION/contracts/tvie_etf_headers.csv",
+      "destination": "contracts/tvie_etf_headers.csv",
+      "source_sha256": "3f1d605e43916780f11a21f5279233644ab3f3e923d1ec8ab0963df24ae8aa7c",
+      "destination_sha256": "3f1d605e43916780f11a21f5279233644ab3f3e923d1ec8ab0963df24ae8aa7c"
+    },
+    {
+      "source_member": "SDO_02_SPECIFICATION/contracts/tvie_field_mapping.csv",
+      "destination": "contracts/tvie_field_mapping.csv",
+      "source_sha256": "b17082617a12e118ae973dc4c11306528101e99f94d41008adaf50a22a07abfa",
+      "destination_sha256": "b17082617a12e118ae973dc4c11306528101e99f94d41008adaf50a22a07abfa"
+    }
+  ],
+  "original_evidence_index": {
+    "member": "SDO_02_SPECIFICATION/EVIDENCE_INDEX.json",
+    "sha256": "49b83b97bb3dc2a5e0a1d15f70eb7122aa43239df15d073ee1e1f00a964ad361"
+  },
+  "evidence_references": {
+    "schema_version": 1,
+    "sources": [
+      {
+        "path": "CANDIDATE_EXPORT_STOCKS.csv",
+        "sha256": "7e1cdbbc597ca2bfcc60cccb46efb9f6b41055f3c020f5f48422507067749799",
+        "type": "audited schema manifest"
+      },
+      {
+        "path": "prototype/fixtures/mirror_stocks_113.csv",
+        "sha256": "48886d104d7e9553ea0331e177bab569ce0e7a3071e846d65b9fc823bb683976",
+        "type": "audited fictional fixture (header only copied)"
+      },
+      {
+        "path": "CANDIDATE_EXPORT_SECTOR_ETFS.csv",
+        "sha256": "905baa40d772ea2005f0591f1d3684be27a4a845f4fae25bbc6b5bdd665caa45",
+        "type": "audited schema manifest"
+      },
+      {
+        "path": "prototype/fixtures/mirror_etfs_20.csv",
+        "sha256": "3eb5c7bce3a0713f92d212b8d8d9a0dc65673fe6a5d92d724055d10db1435e82",
+        "type": "audited fictional fixture (header only copied)"
+      },
+      {
+        "path": "SDO_VISION.md",
+        "sha256": "0500da9c8f5e66aef90a70c112d693e23f1685f51e3dbc9a2a1dd9460ee90f34",
+        "type": "unchanged governing charter or research report"
+      },
+      {
+        "path": "evidence/SDO_DESIGN_v0.6.md",
+        "sha256": "4632f647663136d62dbd8973aaef3cbef24382d43f46d398ecc1a70aacc6d180",
+        "type": "unchanged governing charter or research report"
+      },
+      {
+        "path": "evidence/SDO_VALIDATION_SPECIFICATION_v0.1.md",
+        "sha256": "7f3b536cb66317033a37aa13251638af0deeb908cc7efb48b7866afd905c50bd",
+        "type": "unchanged governing charter or research report"
+      },
+      {
+        "path": "evidence/SDO_01_RESEARCH_REPORT.md",
+        "sha256": "9a62dcad2ab8fbcf22571644ecf63e4ddb0a9923273713a564f9513fb10103d6",
+        "type": "unchanged governing charter or research report"
+      },
+      {
+        "path": "evidence/SDO_01L_DATA_01_SOURCE_AUDIT.md",
+        "sha256": "24bd68a88631da2cd07691d132b18734e0d11bf1d66e8f4ab03f598aee2156d4",
+        "type": "unchanged governing charter or research report"
+      },
+      {
+        "path": "evidence/SDO_01_R3_MARKET_MODELS.md",
+        "sha256": "8092c5c927a13baaa447d02956f548a46384e7de5d994a9f2edcbaf1379d07da",
+        "type": "unchanged governing charter or research report"
+      },
+      {
+        "path": "evidence/SDO_01_R4_LIBRARY_EVALUATION.md",
+        "sha256": "3e7a14f79387ef4d84a56339c5204b154a87e1f9c93d2cb04f0df15a18cf9209",
+        "type": "unchanged governing charter or research report"
+      },
+      {
+        "path": "evidence/SDO_01_R5_FINANCIAL_MODEL.md",
+        "sha256": "ff6a71bb25990d17dd4adfc8c6a25e4fabf77c775c61908eda4392633105942e",
+        "type": "unchanged governing charter or research report"
+      },
+      {
+        "path": "evidence/SDO_01_R6_EVENT_RESPONSE.md",
+        "sha256": "2a463b18ade5a40cb7142883431fdd742db8acda0cf3a0f49ed3a62add893c22",
+        "type": "unchanged governing charter or research report"
+      },
+      {
+        "path": "evidence/SDO_01_R7_QUALIFICATION.md",
+        "sha256": "74c618a0d360543775b5cacd9f7872d076e47774bcd1b328b62789d3771b6390",
+        "type": "unchanged governing charter or research report"
+      }
+    ],
+    "original_archives_not_bundled": [
+      {
+        "file": "SDO_01_RESEARCH_INCREMENT_01.zip",
+        "sha256": "3c9062742e6ddc4134f73afa35041e17cd461a4092fbb60869a341ca5b5aba2c"
+      },
+      {
+        "file": "SDO_01_RESEARCH_INCREMENT_02.zip",
+        "sha256": "e4e7b31e4d9c19c070d90a23812f976a98eba87a08904e3393c6b0af5e217712"
+      },
+      {
+        "file": "SDO_01_RESEARCH_INCREMENT_03.zip",
+        "sha256": "e5610c7e7bb5472c3911811e5f91dcfdc59b26f5876ad276f9fe50e99b115073"
+      },
+      {
+        "file": "SDO_01_RESEARCH_INCREMENT_04.zip",
+        "sha256": "eb8d2747193132b64edc6005d6fe9f06760e42b8842b3a85004476ffa60bde8c"
+      },
+      {
+        "file": "SDO_01_RESEARCH_INCREMENT_05.zip",
+        "sha256": "f0b53283a28f29b6da21125fb6c482aac36a7ab6b67ff79b305588218f96dc10"
+      },
+      {
+        "file": "SDO_01_RESEARCH_INCREMENT_06.zip",
+        "sha256": "1281c65de99677f22e9d8ea31bbe6ce74a6486d405d5f930cdc4962f765dd964"
+      },
+      {
+        "file": "SDO_01_RESEARCH_INCREMENT_07.zip",
+        "sha256": "4e741410af25023a7661f4cd04f3c6707d0c71eea75601acf29109ba07cb3044"
+      },
+      {
+        "file": "SDO-01-DATA-01-db19b73.zip",
+        "sha256": "a6fc8fbb1ff4baccf2429a510e37ee6eb07c225a356a136e4d8f223d1f5b927b"
+      }
+    ]
+  },
+  "header_cross_checks": [
+    {
+      "contract": "contracts/tvie_stock_headers.csv",
+      "data01_reference": "TVIE-DATA-01/prototype/fixtures/mirror_stocks_113.csv",
+      "data01_reference_sha256": "48886d104d7e9553ea0331e177bab569ce0e7a3071e846d65b9fc823bb683976",
+      "field_count": 113
+    },
+    {
+      "contract": "contracts/tvie_etf_headers.csv",
+      "data01_reference": "TVIE-DATA-01/prototype/fixtures/mirror_etfs_20.csv",
+      "data01_reference_sha256": "3eb5c7bce3a0713f92d212b8d8d9a0dc65673fe6a5d92d724055d10db1435e82",
+      "field_count": 20
+    }
+  ]
+}
