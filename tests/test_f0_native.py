@@ -112,8 +112,11 @@ def test_initial_quote_and_warmup_index_roles(warmup, first_quote, first_bar, to
     assert {table for table, row in none} == {UNIVERSE}
 
 
-def test_checkpoint_continuation_reproduces_the_real_market_and_compiled_records():
-    cfg = config(warmup=4, f0={"initial_uniform": True})
+@pytest.mark.parametrize(
+    "f0", [{"initial_uniform": True}, {"initial_close": 1e-200}], ids=["uniform", "tiny"]
+)
+def test_checkpoint_continuation_reproduces_the_real_market_and_compiled_records(f0):
+    cfg = config(warmup=4, f0=f0)
     running = MarketEngine(cfg)
     running.advance(7)
     checkpoint = running.checkpoint()
@@ -130,7 +133,7 @@ def test_checkpoint_continuation_reproduces_the_real_market_and_compiled_records
 
     assert remainder(resumed, 1) == remainder(running, 5)
     with pytest.raises(MarketError, match="configuration mismatch"):
-        MarketEngine.restore(config(horizon=20, warmup=4, f0={"initial_uniform": True}), checkpoint)
+        MarketEngine.restore(config(horizon=20, warmup=4, f0=f0), checkpoint)
 
 
 def test_checkpoint_separate_process(tmp_path):
@@ -163,21 +166,35 @@ print(digest.hexdigest())
     assert result == expected.hexdigest()
 
 
+def _seal_checkpoint(data):
+    def encode(obj):
+        return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
+
+    return encode(data | {"integrity_sha256": sha256(encode(data)).hexdigest()})
+
+
 def test_checkpoint_rejects_corrupt_price_and_stream_shape():
     engine = MarketEngine(config())
     engine.advance(2)
     raw = json.loads(engine.checkpoint())
     raw.pop("integrity_sha256")
-
-    def write(data):
-        def encode(obj):
-            return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
-
-        return encode(data | {"integrity_sha256": sha256(encode(data)).hexdigest()})
-
     for mutation in ({"next_index": True}, {"close": [-5.0] * 3}, {"streams": {}}):
         with pytest.raises(MarketError):
-            MarketEngine.restore(engine.config, write(raw | mutation))
+            MarketEngine.restore(engine.config, _seal_checkpoint(raw | mutation))
+
+
+def test_checkpoint_rejects_resealed_tiny_close_disagreement_after_a_transition():
+    cfg = config(f0={"initial_close": 1e-200})
+    engine = MarketEngine(cfg)
+    engine.advance(1)
+    checkpoint = engine.checkpoint()
+    assert MarketEngine.restore(cfg, checkpoint).checkpoint() == checkpoint
+    payload = json.loads(checkpoint)
+    payload.pop("integrity_sha256")
+    payload["close"][0] = 1e-100
+
+    with pytest.raises(MarketError, match="checkpoint price state does not reconcile"):
+        MarketEngine.restore(cfg, _seal_checkpoint(payload))
 
 
 @pytest.mark.parametrize(

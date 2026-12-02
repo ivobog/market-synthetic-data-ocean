@@ -65,7 +65,7 @@ def daily_bar(
     for prices in (opened, closed, close_from_return, high, low):
         if not np.all(np.isfinite(prices) & (prices > 0)):
             raise MarketError("Price overflow, underflow to zero or invalid price")
-    if not np.allclose(closed, close_from_return, rtol=1e-10, atol=1e-10):
+    if not np.allclose(closed, close_from_return, rtol=1e-10, atol=0.0):
         raise MarketError("Log-price recurrence does not reconcile with close-to-close return")
     if not np.all((high >= np.maximum(opened, closed)) & (low <= np.minimum(opened, closed))):
         raise MarketError("Invalid OHLC containment")
@@ -316,7 +316,7 @@ class MarketEngine:
                     expected = np.exp(engine._log)
                 if not np.all(
                     np.isfinite(expected) & (expected > 0) & (engine._close > 0)
-                ) or not np.allclose(engine._close, expected, rtol=1e-10, atol=1e-10):
+                ) or not np.allclose(engine._close, expected, rtol=1e-10, atol=0.0):
                     raise MarketError("F0 checkpoint price state does not reconcile")
                 if engine._next == config.initial_index + 1 and (
                     not np.array_equal(engine._close, engine._initial)

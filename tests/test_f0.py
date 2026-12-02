@@ -114,18 +114,19 @@ def test_fixed_nonunit_path_ohlcv_and_return_components(monkeypatch):
         previous = closed
 
 
-def test_zero_scale_with_extreme_finite_loading_and_tiny_close():
+@pytest.mark.parametrize("initial_close", [1e-200, 2 * math.ulp(0.0)], ids=["tiny", "subnormal"])
+def test_zero_scale_with_extreme_finite_loading_and_tiny_close(initial_close):
     f0 = {
         "sigma_market": 0,
         "sigma_sector": 0,
-        "initial_close": 1e-200,
+        "initial_close": initial_close,
         "issuer_defaults": {"sigma_issuer": 0, "beta_market": 1e250, "daily_log_drift": 0},
     }
     engine = MarketEngine(config(horizon=2, f0=f0))
     block = engine.advance(2)
     assert not np.any(block.log_returns)
     for bar in block.bars:
-        np.testing.assert_allclose(bar.close, [1e-200] * 3, atol=0, rtol=1e-10)
+        np.testing.assert_allclose(bar.close, [initial_close] * 3, atol=0, rtol=1e-10)
         np.testing.assert_array_equal(bar.high, np.maximum(bar.open, bar.close))
         np.testing.assert_array_equal(bar.low, np.minimum(bar.open, bar.close))
 
@@ -173,6 +174,19 @@ def test_bar_numerical_boundary(field, invalid):
     args[field] = np.array([invalid])
     with pytest.raises(MarketError):
         daily_bar(**args)
+
+
+@pytest.mark.parametrize(
+    ("previous_close", "log_basis"),
+    [(1e-100, 1e-200), (3 * math.ulp(0.0), 2 * math.ulp(0.0))],
+    ids=["tiny", "adjacent-subnormal"],
+)
+def test_daily_bar_rejects_relative_price_disagreement(previous_close, log_basis):
+    close = np.array([previous_close])
+    log_close = np.array([math.log(log_basis)])
+    zero = np.zeros(1)
+    with pytest.raises(MarketError, match="Log-price recurrence does not reconcile"):
+        daily_bar(close, log_close, zero, zero, zero, zero, zero, zero)
 
 
 def test_overflow_poisoned_run_is_not_resumed_or_checkpointed():
