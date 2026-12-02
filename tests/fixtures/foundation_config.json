@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "model": {
+    "id": "foundation-fixture",
+    "version": "1",
+    "namespace": "fictional-lab"
+  },
+  "seed": 42,
+  "calendar": {
+    "mic": "XNYS",
+    "origin": "2023-11-22",
+    "range_start": "2022-07-01",
+    "range_end": "2025-12-31",
+    "version": "sdo-us-regular-v1"
+  },
+  "horizon": 250,
+  "warmup": {
+    "sessions": 20,
+    "quarters": 12
+  },
+  "stream_version": "sdo-rng-v1",
+  "export_window": null,
+  "universe": [
+    {
+      "kind": "listing",
+      "entity_id": "listing:SYN000042:XNYS",
+      "description": "Fictional listing",
+      "issuer_id": "issuer:SYN000001",
+      "exchange_id": "exchange:XNYS",
+      "sector_id": "sector:XLK",
+      "symbol": "SYN000999",
+      "currency": "USD",
+      "exists_from": "2022-07-01",
+      "exists_to": null
+    },
+    {
+      "kind": "issuer",
+      "entity_id": "issuer:SYN000001",
+      "description": "Independent fictional issuer",
+      "exists_from": "2022-01-01",
+      "exists_to": null
+    },
+    {
+      "kind": "fund",
+      "entity_id": "fund:SPY",
+      "description": "Synthetic broad role",
+      "sector_id": null
+    },
+    {
+      "kind": "fund",
+      "entity_id": "fund:XLK",
+      "description": "Synthetic sector role",
+      "sector_id": "sector:XLK"
+    },
+    {
+      "kind": "sector",
+      "entity_id": "sector:XLK",
+      "description": "Fictional technology sector"
+    },
+    {
+      "kind": "exchange",
+      "entity_id": "exchange:XNYS",
+      "description": "Regular-session reference"
+    }
+  ]
+}

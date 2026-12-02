@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add the SDO-03B configuration, fictional identity, calendar, semantic stream, checkpoint and private artifact foundation.
+
 ## 0.1.0.dev0
 
 - Initialize the SDO-03A src-layout project and standalone installation-check CLI.

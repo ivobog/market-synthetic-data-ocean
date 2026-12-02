@@ -28,6 +28,8 @@ Doctor runs offline. It reports Python and platform information, imports the cor
 
 ## Current scope
 
+The SDO-03B library adds validated experiment configuration, fictional identities, fixed-origin regular sessions, semantic PCG64 streams and private artifact primitives. See [foundation usage and qualification](docs/FOUNDATION.md).
+
 Version `0.1.0.dev0` establishes the SDO-03A engineering foundation and a minimal CLI. The implementation roadmap defines sign-off for the later calendar, random streams, simulation, data contracts and financial models.
 
 Read the owner-approved SDO-02 v1.0 specification in order. The imported files preserve their original bytes, including historical proposal labels.
