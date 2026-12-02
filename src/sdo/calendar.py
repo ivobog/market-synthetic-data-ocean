@@ -2,7 +2,7 @@
 
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from importlib.metadata import version
 from zoneinfo import ZoneInfo
@@ -105,15 +105,23 @@ class SessionCalendar:
         canonical = xc.resolve_alias(spec.mic)
         if canonical != "XNYS":
             raise CalendarError(f"Unqualified calendar mapping for {spec.mic}: {canonical}")
+        start, end = spec.range_start, spec.range_end
+        single_day = start == end
+        if single_day:
+            # The provider requires distinct bounds even for a one-day request.
+            if start == LAST_DATE:
+                start -= timedelta(days=1)
+            else:
+                end += timedelta(days=1)
         try:
-            calendar = xc.get_calendar(
-                spec.mic, start=spec.range_start.isoformat(), end=spec.range_end.isoformat()
-            )
+            calendar = xc.get_calendar(spec.mic, start=start.isoformat(), end=end.isoformat())
         except (ValueError, xc.errors.NoSessionsError) as exc:
             raise CalendarError("Provider could not construct the requested date range") from exc
         if calendar.name != canonical or str(calendar.tz) != _EASTERN.key:
             raise CalendarError("Provider returned an unqualified schedule identity")
         labels = calendar.sessions
+        if single_day:
+            labels = tuple(label for label in labels if label.date() == spec.origin)
         self._dates = tuple(label.date() for label in labels)
         self._origin = bisect_left(self._dates, spec.origin)
         if self._origin == len(labels) or self._dates[self._origin] != spec.origin:

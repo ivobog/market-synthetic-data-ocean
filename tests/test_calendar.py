@@ -93,6 +93,17 @@ def test_calendar_prefix_at_30_60_and_250_sessions():
     assert [shorter[1].at(i) for i in range(60)] == [long.at(i) for i in range(250)][:60]
 
 
+def test_single_day_window_uses_only_the_declared_session():
+    day = date(2023, 11, 24)
+    calendar = SessionCalendar(replace(spec(), origin=day, range_start=day, range_end=day))
+    row = calendar.on(day)
+    assert calendar.index_bounds == (0, 0)
+    assert calendar.at(0) == row
+    assert row.close_utc == datetime(2023, 11, 24, 18, tzinfo=UTC)
+    with pytest.raises(CalendarError):
+        calendar.next(day)
+
+
 def test_the_two_equal_time_visibility_rules():
     cutoff = datetime.fromisoformat("2023-11-24T18:00:00Z")
     same = datetime.fromisoformat("2023-11-24T13:00:00-05:00")
