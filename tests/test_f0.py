@@ -9,6 +9,32 @@ from sdo.market import MarketEngine, MarketError
 from sdo.market.engine import daily_bar
 
 
+def test_one_issuer_one_sector_zero_innovation_hand_case(monkeypatch):
+    keep = {"exchange:XNYS", "sector:XLK", "issuer:SYN000001", "listing:SYN000001:XNYS"}
+
+    def single_issuer(data):
+        world = data["experiment"]
+        world["universe"] = [row for row in world["universe"] if row["entity_id"] in keep]
+
+    engine = MarketEngine(config(horizon=1, change=single_issuer))
+    monkeypatch.setattr(engine, "_draw", lambda key, method, count: np.zeros(count))
+    block = engine.advance(1)
+    (row,) = block.bars
+    assert engine.sectors == ("sector:XLK",) and len(engine.listings) == 1
+    assert block.indices == range(0, 1)
+    assert engine.initial_closes.tolist() == [100.0]
+    opened = 100.0 * math.exp(0.00005)
+    closed = 100.0 * math.exp(0.0002)
+    np.testing.assert_allclose(
+        [row.open[0], row.high[0], row.low[0], row.close[0]],
+        [opened, closed, opened, closed],
+        atol=1e-10,
+        rtol=1e-10,
+    )
+    assert row.volume.tolist() == [100300]
+    assert block.log_returns[0, 0] == pytest.approx(0.0002)
+
+
 def test_reference_covariance_from_exhaustive_orthogonal_signs(monkeypatch):
     engine = MarketEngine(config(horizon=64))
     signs = np.array(list(product((-1.0, 1.0), repeat=6)))
