@@ -5,13 +5,14 @@ import math
 from .._contracts import canonical_json
 from ..artifacts import publish_artifact
 from .engine import MarketEngine
-from .spec import MODEL_VERSION, PRICE_BASIS, VOLUME_LIMIT, MarketError
+from .spec import PRICE_BASIS, VOLUME_LIMIT, MarketError
 
 UNIVERSE = "native/universe.jsonl"
 SESSIONS = "native/sessions.jsonl"
 QUOTES = "native/initial_quotes.jsonl"
 BARS = "native/market_bars.jsonl"
 FACTORS = "private/factor_contributions.jsonl"
+VOLATILITY = "private/volatility_state.jsonl"
 
 
 def utc_text(timestamp):
@@ -68,7 +69,7 @@ def opening_records(engine, include_warmup=False):
                 "close": float(close),
                 "status": "AVAILABLE",
                 "available_at": utc_text(session.close_utc),
-                "model_version": MODEL_VERSION,
+                "model_version": config.model_version,
             },
         )
 
@@ -92,7 +93,7 @@ def _bar_context(engine, session, listing_id=None):
         "status": "AVAILABLE",
         "available_at": utc_text(session.close_utc),
         "previous_session_date": previous.date.isoformat(),
-        "model_version": MODEL_VERSION,
+        "model_version": engine.config.model_version,
         "listing_id": listing_id,
     }
 
@@ -172,7 +173,30 @@ def block_records(engine, block, include_warmup=False, private_factors=False):
                         "log_return": float(block.log_returns[position, offset]),
                         "overnight": None if step is None else float(step.overnight[position]),
                         "intraday": None if step is None else float(step.intraday[position]),
-                        "model_version": MODEL_VERSION,
+                        "model_version": engine.config.model_version,
+                    },
+                )
+
+        if private_factors and block.advanced is not None:
+            truth = block.advanced
+            regime = None if truth.regime is None else int(truth.regime[offset])
+            for component_index, (component, entity, _) in enumerate(engine._advanced.factor_keys):
+                position = (component_index, offset)
+                yield (
+                    VOLATILITY,
+                    {
+                        "world_id": engine.config.world_id,
+                        "session_date": metadata["session_date"],
+                        "session_index": index,
+                        "component": component,
+                        "entity_id": entity,
+                        "market_regime": regime,
+                        "variance": float(truth.variance[position]),
+                        "latent_shock": float(truth.latent[position]),
+                        "candidate_variance": float(truth.candidate[position]),
+                        "next_variance": float(truth.next_variance[position]),
+                        "cap_active": bool(truth.cap_active[position]),
+                        "model_version": engine.config.model_version,
                     },
                 )
 

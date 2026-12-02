@@ -49,4 +49,5 @@ jobs:
           UV_PROJECT_ENVIRONMENT: .venv-verification
         run: >-
           uv run --locked --extra verification --group dev
-          pytest tests/test_rng_properties.py tests/test_f0_properties.py --hypothesis-show-statistics
+          pytest tests/test_rng_properties.py tests/test_f0_properties.py
+          tests/test_advanced.py tests/test_advanced_properties.py --hypothesis-show-statistics
