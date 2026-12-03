@@ -36,7 +36,7 @@ PROFILES = MappingProxyType(
         ),
         "ADVERSARIAL": (
             "Scoped adversarial observable admission",
-            frozenset("C10 C14 SMOKE".split()),
+            frozenset("C04 C10 C14 SMOKE".split()),
         ),
         "MARKET-REF": (
             "F0 core synthetic market and technical scope",

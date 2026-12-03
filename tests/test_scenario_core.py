@@ -32,7 +32,7 @@ from sdo.public_data import (
     validate_row,
     verify_public,
 )
-from sdo.qualification import check_pair, check_repeat, check_schedule, qualify
+from sdo.qualification import CHECKS, PROFILES, check_pair, check_repeat, check_schedule, qualify
 from sdo.scenario import Assignment, Scenario, named_scenario
 from sdo.technical import Catalogue
 from sdo.technical.inputs import parse_stamp
@@ -310,6 +310,8 @@ def selectors(run):
 
 
 def test_adversarial_real_responses_and_clean_integrity(tmp_path):
+    _, required = PROFILES["ADVERSARIAL"]
+    assert {CHECKS[key][0] for key in required} == {"G1", "G2", "G3", "G5"}
     market = config(3, 5)
     source = generate(
         market, tmp_path, CATALOGUE, shares=shares(market), history="observed", **LINEAGE
