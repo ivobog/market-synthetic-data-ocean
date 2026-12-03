@@ -28,6 +28,8 @@ Doctor runs offline. It reports Python and platform information, imports the cor
 
 ## Current scope
 
+SDO-04A adds an exact fictional accounting ledger, scoped credit feasibility, and evaluator-only financial statements. See [the accounting ledger guide](docs/ACCOUNTING_LEDGER.md).
+
 SDO-03F adds offline scheduled interventions, public/evaluator artifact boundaries and a core qualification CLI. See [the core scenario and artifact guide](docs/CORE_SCENARIO_ARTIFACTS.md).
 
 SDO-03C adds the offline F0 reference engine and native fictional OHLCV generation. See [the reference market guide](docs/REFERENCE_MARKET.md) for the Python API and example input.
