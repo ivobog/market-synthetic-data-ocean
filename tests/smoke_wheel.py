@@ -65,6 +65,9 @@ def main():
                          str(here / "fixtures/f4r_example.json"))
         assert "F4R_WHEEL_SNAPSHOT" in rich_probe
         print(rich_probe.strip())
+        technical_probe = run(sys.executable, str(here / "technical_wheel_probe.py"))
+        assert "TECHNICAL_WHEEL_SNAPSHOT" in technical_probe
+        print(technical_probe.strip())
     print("Installed wheel smoke passed with a network guard and core-only environment")
 
 
