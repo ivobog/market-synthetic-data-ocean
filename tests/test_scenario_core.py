@@ -8,9 +8,9 @@ import numpy as np
 import pytest
 from technical_case import config, shares
 
-from sdo._contracts import strict_json
+from sdo._contracts import digest, strict_json
 from sdo.adversarial import MUTATIONS, create_adversarial
-from sdo.artifacts import ArtifactError, StreamPublication, verify_artifact
+from sdo.artifacts import ArtifactError, FileRecord, StreamPublication, verify_artifact
 from sdo.core import ATTRIBUTION, CONTEXT, generate, handoff, paired, verify_run
 from sdo.identity import RunIdentity
 from sdo.isolation import IsolationUnavailable
@@ -23,7 +23,15 @@ from sdo.predictions import (
     rank_observations,
     verify_predictions,
 )
-from sdo.public_data import MANIFEST, OBS, REL, json_rows, seal_manifest, verify_public
+from sdo.public_data import (
+    MANIFEST,
+    OBS,
+    REL,
+    json_rows,
+    seal_manifest,
+    validate_row,
+    verify_public,
+)
 from sdo.qualification import check_pair, check_repeat, check_schedule, qualify
 from sdo.scenario import Assignment, Scenario, named_scenario
 from sdo.technical import Catalogue
@@ -336,6 +344,8 @@ def test_frozen_predictions_truth_and_future_invariance(clean_and_pair, tmp_path
     hand = handoff(treated, tmp_path, CATALOGUE)
     relative = list(json_rows(hand / REL))
     qualified = [row for row in relative if row["status"] == "AVAILABLE"]
+    with pytest.raises(ArtifactError, match="nested public value"):
+        validate_row(REL, qualified[0] | {"reason_code": {"master_seed": 123}})
     cutoff = min(row["available_at"] for row in qualified)
     readings = list(rank_observations(iter(relative), parse_stamp(cutoff), exp))
     altered = [
@@ -366,6 +376,20 @@ def test_frozen_predictions_truth_and_future_invariance(clean_and_pair, tmp_path
         (treated / ATTRIBUTION).write_bytes(contents)
     (artifact / PREDICTIONS).write_bytes(original + b" ")
     with pytest.raises(ArtifactError, match="size"):
+        verify_predictions(artifact, hand)
+    (artifact / PREDICTIONS).write_bytes(original)
+    base_manifest = verify_artifact(artifact)
+    first, tail = original.split(b"\n", 1)
+    resealed = canonical_line(strict_json(first) | {"signal": 999.0}) + tail
+    (artifact / PREDICTIONS).write_bytes(resealed)
+    entries = tuple(
+        FileRecord(PREDICTIONS, len(resealed), digest(resealed)) if row.path == PREDICTIONS else row
+        for row in base_manifest.files
+    )
+    (artifact / "run_manifest.json").write_bytes(
+        replace(base_manifest, files=entries).canonical_bytes()
+    )
+    with pytest.raises(ArtifactError, match="sealed observable method"):
         verify_predictions(artifact, hand)
 
 

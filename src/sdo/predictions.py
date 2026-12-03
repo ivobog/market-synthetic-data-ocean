@@ -238,6 +238,15 @@ def verify_predictions(directory, public):
         ):
             raise ArtifactError("Invalid frozen prediction record")
         listing_ids.add(row["listing_id"])
+    expected = list(
+        rank_observations(
+            json_rows(Path(public) / REL),
+            parse_stamp(protocol["cutoff"]),
+            protocol["experiment_id"],
+        )
+    )
+    if rows != expected:
+        raise ArtifactError("Frozen prediction records do not match the sealed observable method")
     return protocol, rows
 
 

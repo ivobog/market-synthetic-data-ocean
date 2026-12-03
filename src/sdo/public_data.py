@@ -216,8 +216,17 @@ def validate_row(name, row):
         iso_date(row["effective_from"] if name == MEMBERS else row["session_date"])
     if not _ID.fullmatch(row["world_id"]):
         raise ArtifactError("Invalid public world identity")
-    for value in row.values():
+    for key, value in row.items():
+        if key == "source_refs":
+            continue
+        if value is not None and type(value) not in (str, int, float, bool):
+            raise ArtifactError(f"Unexpected nested public value in {key}")
+        if type(value) is float and not math.isfinite(value):
+            raise ArtifactError(f"Nonfinite public value in {key}")
         safe_text(value)
+    reason = row.get("reason_code")
+    if reason is not None and (type(reason) is not str or not re.fullmatch(r"[A-Z_]+", reason)):
+        raise ArtifactError("Unexpected public reason code")
     references = row.get("source_refs", ())
     if name in (REL, OBS) and type(references) is not list:
         raise ArtifactError("Observation references must be a list")
@@ -273,7 +282,7 @@ def validate_row(name, row):
             raise ArtifactError("Invalid relative return status")
 
 
-def _sidecar(row):
+def _sidecar(row, catalogue):
     fields(
         row,
         {
@@ -302,10 +311,16 @@ def _sidecar(row):
         integer(layout["width"], "width", width, width)
         if type(layout["fields"]) is not list or len(layout["fields"]) != width:
             raise ArtifactError("Unexpected sidecar field count")
-        for field in layout["fields"]:
+        if catalogue is None:
+            raise ArtifactError("Compatibility catalogue is required")
+        for field, contract in zip(layout["fields"], catalogue.mappings[kind], strict=True):
             fields(field, {"header", "field", "stage", "counts"})
-            for part in (field["header"], field["field"], field["stage"]):
-                safe_text(part)
+            if (field["header"], field["field"], field["stage"]) != (
+                contract["physical_header"],
+                contract["canonical_binding"],
+                contract["proposed_stage"],
+            ):
+                raise ArtifactError("Unexpected public sidecar field mapping")
             if (
                 type(field["counts"]) is not dict
                 or sum(integer(value, "coverage count", 0) for value in field["counts"].values())
@@ -329,7 +344,7 @@ def json_rows(path):
             yield row
 
 
-def _scan_table(path, name, sessions, entities):
+def _scan_table(path, name, sessions, entities, catalogue):
     seen = set()
     last_index = None
     counts = Counter()
@@ -338,7 +353,7 @@ def _scan_table(path, name, sessions, entities):
     for row in json_rows(path):
         number += 1
         if sidecar:
-            _sidecar(row)
+            _sidecar(row, catalogue)
             if number != 1 or row["session_date"] != name.split("/")[1]:
                 raise ArtifactError("Conflicting observation sidecar session")
             continue
@@ -434,7 +449,7 @@ def verify_public(directory, *, catalogue: Catalogue | None = None, scan=True, a
                 count, statuses = (
                     _scan_csv(root / name, name, catalogue)
                     if name.endswith(".csv")
-                    else _scan_table(root / name, name, sessions, entities)
+                    else _scan_table(root / name, name, sessions, entities, catalogue)
                 )
                 if (count, statuses) != (item["records"], item["statuses"]):
                     raise ArtifactError("Public record or status counts differ")
