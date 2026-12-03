@@ -37,7 +37,7 @@ def _session(engine, session):
     }
 
 
-def opening_records(engine, include_warmup=False):
+def opening_records(engine, include_warmup=False, *, unfiltered=False):
     """Project the universe and any visible initial quote, without consuming randomness."""
     config = engine.config
     for entity in config.experiment.universe:
@@ -48,7 +48,7 @@ def opening_records(engine, include_warmup=False):
         yield UNIVERSE, {"world_id": config.world_id, **row}
     if config.mode != "bars":
         return
-    quote_visible = _visible(config, config.initial_index, include_warmup)
+    quote_visible = unfiltered or _visible(config, config.initial_index, include_warmup)
     if not quote_visible and not _visible(config, config.initial_index + 1, include_warmup):
         return
     session = engine.calendar.at(config.initial_index)
@@ -129,17 +129,26 @@ def validate_bar(record, engine, index, listing_id):
         raise MarketError("Native share volume is outside its integer domain")
 
 
-def block_records(engine, block, include_warmup=False, private_factors=False):
+def block_records(
+    engine,
+    block,
+    include_warmup=False,
+    private_factors=False,
+    *,
+    truth_indices=None,
+    unfiltered=False,
+):
     """Project one already-generated block in session and listing-ID order."""
     for offset, index in enumerate(block.indices):
         session = engine.calendar.at(index)
-        if not _visible(engine.config, index, include_warmup):
+        if not unfiltered and not _visible(engine.config, index, include_warmup):
             if _visible(engine.config, index + 1, include_warmup):
                 yield SESSIONS, _session(engine, session)
             continue
         yield SESSIONS, _session(engine, session)
         metadata = _bar_context(engine, session)
         step = block.bars[offset] if block.bars else None
+        reveal = private_factors and (truth_indices is None or index in truth_indices)
         for position, listing in enumerate(engine.listings):
             if step is not None:
                 yield (
@@ -154,7 +163,7 @@ def block_records(engine, block, include_warmup=False, private_factors=False):
                         "volume": int(step.volume[position]),
                     },
                 )
-            if private_factors:
+            if reveal:
                 sector = engine._sector_index[listing.sector_id]
                 yield (
                     FACTORS,
@@ -177,7 +186,7 @@ def block_records(engine, block, include_warmup=False, private_factors=False):
                     },
                 )
 
-        if private_factors and block.advanced is not None:
+        if reveal and block.advanced is not None:
             truth = block.advanced
             regime = None if truth.regime is None else int(truth.regime[offset])
             for component_index, (component, entity, _) in enumerate(engine._advanced.factor_keys):
@@ -201,9 +210,11 @@ def block_records(engine, block, include_warmup=False, private_factors=False):
                 )
 
 
-def iter_native(config, *, include_warmup=False, private_factors=False, chunk_size=32):
+def iter_native(
+    config, *, include_warmup=False, private_factors=False, chunk_size=32, scenario=None
+):
     """Generate bounded blocks and yield (table path, record) for streaming JSONL."""
-    engine = MarketEngine(config)
+    engine = MarketEngine(config, scenario=scenario)
     if config.mode == "returns" and not private_factors:
         raise MarketError("Return-only native export requires explicit private factor output")
     yield from opening_records(engine, include_warmup)

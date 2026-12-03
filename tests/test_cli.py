@@ -19,7 +19,8 @@ def test_installed_version():
         (["--version"], 0, "out", "sdo 0.1.0.dev0"),
         (["doctor", "--help"], 0, "out", "--json"),
         ([], 2, "err", "required"),
-        (["generate"], 2, "err", "invalid choice"),
+        (["unknown-command"], 2, "err", "invalid choice"),
+        (["generate"], 2, "err", "--config"),
         (["doctor", "--unknown"], 2, "err", "unrecognized arguments"),
     ],
 )
@@ -52,7 +53,13 @@ def test_doctor_offline_with_optional_missing(monkeypatch, capsys):
     report = json.loads(output)
 
     assert set(report) == {
-        "core", "optional", "platform", "python", "ready", "schema_version", "sdo_version"
+        "core",
+        "optional",
+        "platform",
+        "python",
+        "ready",
+        "schema_version",
+        "sdo_version",
     }
     assert report["schema_version"] == 1
     assert report["sdo_version"] == sdo.__version__

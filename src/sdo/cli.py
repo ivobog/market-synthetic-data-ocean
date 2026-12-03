@@ -90,7 +90,15 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     doctor = commands.add_parser("doctor", help="Check the local SDO installation")
     doctor.add_argument("--json", action="store_true", help="Print a machine-readable report")
+    from .core_cli import dispatch, register
+
+    register(commands)
     options = parser.parse_args(argv)
+    if options.command != "doctor":
+        try:
+            return dispatch(options)
+        except (ValueError, OSError, RuntimeError) as exc:
+            parser.exit(2, f"sdo: {exc}\n")
 
     report = environment()
     if options.json:

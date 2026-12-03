@@ -34,9 +34,19 @@ class BarStep:
 
 
 def daily_bar(
-    previous_close, previous_log, returns, gap_draw, upper, lower, volume_draw, sigma_ref
+    previous_close,
+    previous_log,
+    returns,
+    gap_draw,
+    upper,
+    lower,
+    volume_draw,
+    sigma_ref,
+    *,
+    background_returns=None,
 ):
-    """Apply the approved no-event bar equations to one row of aligned listings."""
+    """Apply bar equations, with scheduled scenario contributions allocated intraday."""
+    gap_returns = returns if background_returns is None else background_returns
     for values, name in (
         (previous_close, "prior close"),
         (previous_log, "prior log close"),
@@ -48,12 +58,14 @@ def daily_bar(
         (sigma_ref, "reference volatility"),
     ):
         _finite(values, name)
+    if background_returns is not None:
+        _finite(background_returns, "background return")
     if np.any(previous_close <= 0) or np.any(sigma_ref < 0):
         raise MarketError("Invalid prior close or range volatility")
     if np.any((upper < 0) | (upper > 1) | (lower < 0) | (lower > 1)):
         raise MarketError("Range innovations must be in [0, 1]")
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-        overnight = 0.25 * returns + 0.002 * gap_draw
+        overnight = 0.25 * gap_returns + 0.002 * gap_draw
         intraday = returns - overnight
         log_close = previous_log + returns
         opened = previous_close * np.exp(overnight)
@@ -95,16 +107,24 @@ class MarketBlock:
     issuer_residuals: np.ndarray  # listing order, one listing per modeled issuer
     bars: tuple[BarStep, ...]  # session order, empty for return-only mode
     advanced: AdvancedBlock | None = None
+    background_returns: np.ndarray | None = None
 
 
 class MarketEngine:
     """Sequential state. Advance a complete block before reading its checkpoint."""
 
-    def __init__(self, config: MarketConfig):
+    def __init__(self, config: MarketConfig, *, scenario=None):
         if type(config) is not MarketConfig:
             raise MarketError("Expected a validated MarketConfig")
         self.config = config
         self.calendar = config.calendar()
+        if scenario is not None:
+            from ..scenario import Scenario
+
+            if type(scenario) is not Scenario:
+                raise MarketError("Expected a validated Scenario")
+        self.scenario_identity = None if scenario is None else scenario.identity
+        self.schedules = () if scenario is None else scenario.resolve(config, self.calendar)
         self.listings = config.listings
         self.sectors = tuple(sorted({listing.sector_id for listing in self.listings}))
         overrides = dict(config.parameters.issuer_overrides)
@@ -215,7 +235,7 @@ class MarketEngine:
             _finite(values, name)
         return market, sector, residual, total
 
-    def _bars(self, total, count, ranges=None):
+    def _bars(self, total, count, ranges=None, background=None):
         draws = []
         for purpose in OBSERVATION_PURPOSES:
             normal_purpose = purpose in {"gap", "volume"}
@@ -240,6 +260,7 @@ class MarketEngine:
                     total[:, offset],
                     *(values[:, offset] for values in draws),
                     self.sigma_ref if ranges is None else ranges[:, offset],
+                    background_returns=None if background is None else background[:, offset],
                 )
             except MarketError as exc:
                 raise MarketError(f"Session index {self._next + offset}: {exc}") from exc
@@ -270,13 +291,37 @@ class MarketEngine:
                         + residual
                     )
                 _finite(total, "advanced total return")
+            background = None
+            delta = self._scenario_delta(indices)
+            if delta is not None:
+                background = total
+                total = background.copy()
+                with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+                    np.add(background, delta, out=total, where=delta != 0)
+                _finite(total, "combined scenario return")
             ranges = None if truth is None else truth.range_volatility
-            bars = self._bars(total, count, ranges) if self.config.mode == "bars" else ()
+            bars = (
+                self._bars(total, count, ranges, background) if self.config.mode == "bars" else ()
+            )
         except MarketError:
             self._failed = True
             raise
         self._next += count
-        return MarketBlock(indices, total, market, sector, residual, bars, truth)
+        return MarketBlock(indices, total, market, sector, residual, bars, truth, background)
+
+    def _scenario_delta(self, indices):
+        delta = None
+        for schedule in self.schedules:
+            first = max(indices.start, schedule.start)
+            stop = min(indices.stop, schedule.stop)
+            rule = schedule.assignment
+            if rule.enabled and rule.log_return != 0 and first < stop:
+                if delta is None:
+                    delta = np.zeros((len(self.listings), len(indices)))
+                delta[list(schedule.positions), first - indices.start : stop - indices.start] += (
+                    rule.log_return
+                )
+        return delta
 
     def blocks(self, chunk_size=32):
         integer(chunk_size, "F0 chunk size", 1, MAX_BLOCK)
@@ -306,10 +351,12 @@ class MarketEngine:
         if self._advanced is not None:
             payload["schema_version"] = 2
             payload["advanced"] = self._advanced.checkpoint()
+        if self.scenario_identity is not None:
+            payload["scenario_sha256"] = self.scenario_identity
         return canonical_json(payload | {"integrity_sha256": digest(canonical_json(payload))})
 
     @classmethod
-    def restore(cls, config, checkpoint):
+    def restore(cls, config, checkpoint, *, scenario=None):
         """Resume the same run, validating the full stream population and price cursor."""
         try:
             schema = 1 if config.advanced is None else 2
@@ -325,7 +372,8 @@ class MarketEngine:
                     "log_close",
                     "integrity_sha256",
                 }
-                | ({"advanced"} if schema == 2 else set()),
+                | ({"advanced"} if schema == 2 else set())
+                | ({"scenario_sha256"} if scenario is not None else set()),
             )
             if data.pop("integrity_sha256") != digest(canonical_json(data)):
                 raise MarketError("F0 checkpoint integrity mismatch")
@@ -335,7 +383,9 @@ class MarketEngine:
                 or data["config_sha256"] != config.config_sha256
             ):
                 raise MarketError("F0 checkpoint configuration mismatch")
-            engine = cls(config)
+            engine = cls(config, scenario=scenario)
+            if data.get("scenario_sha256") != engine.scenario_identity:
+                raise MarketError("F0 checkpoint scenario mismatch")
             engine._next = integer(
                 data["next_index"], "next_index", engine._next, max(engine._next, config.stop_index)
             )

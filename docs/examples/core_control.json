@@ -1,0 +1,169 @@
+{
+  "market": {
+    "schema_version": 1,
+    "world_id": "world:SYNTECH",
+    "mode": "bars",
+    "experiment": {
+      "schema_version": 1,
+      "seed": 12220306,
+      "stream_version": "sdo-rng-v1",
+      "model": {
+        "id": "F0",
+        "version": "1",
+        "namespace": "f0-technical-v1"
+      },
+      "calendar": {
+        "mic": "XNYS",
+        "version": "sdo-us-regular-v1",
+        "origin": "2023-11-22",
+        "range_start": "2022-05-01",
+        "range_end": "2025-12-31"
+      },
+      "horizon": 30,
+      "warmup": {
+        "sessions": 274,
+        "quarters": 0
+      },
+      "universe": [
+        {
+          "kind": "exchange",
+          "entity_id": "exchange:XNYS",
+          "description": "Fictional test venue"
+        },
+        {
+          "kind": "sector",
+          "entity_id": "sector:XLK",
+          "description": "Fictional XLK sector"
+        },
+        {
+          "kind": "sector",
+          "entity_id": "sector:XLF",
+          "description": "Fictional XLF sector"
+        },
+        {
+          "kind": "sector",
+          "entity_id": "sector:XLE",
+          "description": "Fictional XLE sector"
+        },
+        {
+          "kind": "sector",
+          "entity_id": "sector:XLV",
+          "description": "Fictional XLV sector"
+        },
+        {
+          "kind": "sector",
+          "entity_id": "sector:XLI",
+          "description": "Fictional XLI sector"
+        },
+        {
+          "kind": "sector",
+          "entity_id": "sector:XLY",
+          "description": "Fictional XLY sector"
+        },
+        {
+          "kind": "sector",
+          "entity_id": "sector:XLP",
+          "description": "Fictional XLP sector"
+        },
+        {
+          "kind": "sector",
+          "entity_id": "sector:XLC",
+          "description": "Fictional XLC sector"
+        },
+        {
+          "kind": "sector",
+          "entity_id": "sector:XLB",
+          "description": "Fictional XLB sector"
+        },
+        {
+          "kind": "sector",
+          "entity_id": "sector:XLU",
+          "description": "Fictional XLU sector"
+        },
+        {
+          "kind": "sector",
+          "entity_id": "sector:XLRE",
+          "description": "Fictional XLRE sector"
+        },
+        {
+          "kind": "issuer",
+          "entity_id": "issuer:SYN000001",
+          "description": "Fictional issuer",
+          "exists_from": "2019-01-01",
+          "exists_to": null
+        },
+        {
+          "kind": "listing",
+          "entity_id": "listing:SYN000001:XNYS",
+          "issuer_id": "issuer:SYN000001",
+          "exchange_id": "exchange:XNYS",
+          "description": "Fictional SYN000001, \"prototype\"",
+          "currency": "USD",
+          "symbol": "SYN000001",
+          "sector_id": "sector:XLK",
+          "exists_from": "2019-01-01",
+          "exists_to": null
+        },
+        {
+          "kind": "issuer",
+          "entity_id": "issuer:SYN000002",
+          "description": "Fictional issuer",
+          "exists_from": "2019-01-01",
+          "exists_to": null
+        },
+        {
+          "kind": "listing",
+          "entity_id": "listing:SYN000002:XNYS",
+          "issuer_id": "issuer:SYN000002",
+          "exchange_id": "exchange:XNYS",
+          "description": "Fictional SYN000002, \"prototype\"",
+          "currency": "USD",
+          "symbol": "SYN000002",
+          "sector_id": "sector:XLF",
+          "exists_from": "2019-01-01",
+          "exists_to": null
+        },
+        {
+          "kind": "issuer",
+          "entity_id": "issuer:SYN000003",
+          "description": "Fictional issuer",
+          "exists_from": "2019-01-01",
+          "exists_to": null
+        },
+        {
+          "kind": "listing",
+          "entity_id": "listing:SYN000003:XNYS",
+          "issuer_id": "issuer:SYN000003",
+          "exchange_id": "exchange:XNYS",
+          "description": "Fictional SYN000003, \"prototype\"",
+          "currency": "USD",
+          "symbol": "SYN000003",
+          "sector_id": "sector:XLE",
+          "exists_from": "2019-01-01",
+          "exists_to": null
+        }
+      ]
+    }
+  },
+  "schema_version": 1,
+  "shares": [
+    {
+      "listing_id": "listing:SYN000001:XNYS",
+      "shares": 1012345,
+      "known_at": "2019-01-01T00:00:00Z",
+      "source_id": "demo:share/SYN000001"
+    },
+    {
+      "listing_id": "listing:SYN000002:XNYS",
+      "shares": 1024690,
+      "known_at": "2019-01-01T00:00:00Z",
+      "source_id": "demo:share/SYN000002"
+    },
+    {
+      "listing_id": "listing:SYN000003:XNYS",
+      "shares": 1037035,
+      "known_at": "2019-01-01T00:00:00Z",
+      "source_id": "demo:share/SYN000003"
+    }
+  ]
+}
