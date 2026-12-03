@@ -3,7 +3,7 @@
 import os
 import re
 from dataclasses import dataclass
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 from pathlib import Path, PurePosixPath
 from tempfile import mkdtemp
 
@@ -170,7 +170,7 @@ def _raise_walk_error(error):
     raise error
 
 
-def _verify_files(root, entries):
+def _verify_files(root, entries, *, ignored=_MANIFEST):
     expected = {entry.path: entry for entry in entries}
     expected_dirs = {
         p.as_posix()
@@ -191,7 +191,7 @@ def _verify_files(root, entries):
             relative = path.relative_to(root).as_posix()
             if not path.is_file():
                 raise ArtifactError("Artifact contains a nonregular file")
-            if relative == _MANIFEST:
+            if relative == ignored:
                 continue
             entry = expected.get(relative)
             if entry is None:
@@ -266,3 +266,78 @@ def publish_artifact(root, identity, files, *, invocation_id=None):
         return target
     except OSError as exc:
         raise ArtifactError("Could not publish artifact files") from exc
+
+
+class StreamPublication:
+    """Append canonical chunks in one local stage, sealing every opened file."""
+
+    def __init__(self, root, identity):
+        self.parent = _directory(root)
+        self.identity = identity
+        self.target = self.parent / identity.run_id
+        if os.path.lexists(self.target):
+            raise ArtifactError("Run directory already exists")
+        self.invocation = new_invocation_id()
+        self.environment = tuple(sorted(runtime_provenance().items()))
+        self.stage = Path(mkdtemp(prefix=".sdo-incomplete-", dir=self.parent))
+        self.entries = {}
+        self.opened = {}
+        self.manifest = self.stage / _MANIFEST
+        self._manifest("incomplete")
+
+    def _manifest(self, status):
+        self.manifest.write_bytes(
+            RunManifest(
+                self.identity,
+                self.invocation,
+                status,
+                self.environment,
+                tuple(self.entries[key] for key in sorted(self.entries)),
+            ).canonical_bytes()
+        )
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        for name in tuple(self.opened):
+            self.finish(name)
+
+    def append(self, name, payload):
+        if name not in self.opened:
+            if name in self.entries:
+                raise ArtifactError(f"Publication file is already sealed: {name!r}")
+            path = self.stage / artifact_path(name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.opened[name] = (path.open("xb"), sha256())
+        output, checksum = self.opened[name]
+        output.write(payload)
+        checksum.update(payload)
+
+    def finish(self, name):
+        output, checksum = self.opened.pop(name)
+        with output:
+            size = output.tell()
+        entry = FileRecord(name, size, checksum.hexdigest())
+        self.entries[name] = entry
+        return entry
+
+    def write(self, name, payload):
+        if name in self.opened:
+            raise ArtifactError(f"Publication file is already open: {name!r}")
+        self.append(name, payload)
+        return self.finish(name)
+
+    def publish(self):
+        for name in tuple(self.opened):
+            self.finish(name)
+        _check_paths(self.entries)
+        if os.path.lexists(self.target):
+            raise ArtifactError("Run directory already exists")
+        self._manifest("complete")
+        try:
+            self.stage.rename(self.target)
+        except OSError as exc:
+            self._manifest("incomplete")
+            raise ArtifactError("Could not atomically publish the streamed run") from exc
+        return self.target

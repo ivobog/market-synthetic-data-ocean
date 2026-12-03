@@ -30,6 +30,8 @@ jobs:
         run: uv run --locked ruff check .
       - name: Run focused tests
         run: uv run --locked pytest
+      - name: Report the actual public-only isolation probe
+        run: uv run --locked pytest -s -q tests/test_scenario_core.py -k actual_isolated_process
       - name: Build sdist and wheel
         run: uv build
       - name: Smoke test the built wheel

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "mechanism": "header-order",
+  "table": "snapshots/2024-01-05/stocks.csv",
+  "record": 0
+}

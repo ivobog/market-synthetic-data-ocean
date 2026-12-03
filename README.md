@@ -28,6 +28,8 @@ Doctor runs offline. It reports Python and platform information, imports the cor
 
 ## Current scope
 
+SDO-03F adds offline scheduled interventions, public/evaluator artifact boundaries and a core qualification CLI. See [the core scenario and artifact guide](docs/CORE_SCENARIO_ARTIFACTS.md).
+
 SDO-03C adds the offline F0 reference engine and native fictional OHLCV generation. See [the reference market guide](docs/REFERENCE_MARKET.md) for the Python API and example input.
 
 The SDO-03B library adds validated experiment configuration, fictional identities, fixed-origin regular sessions, semantic PCG64 streams and private artifact primitives. See [foundation usage and qualification](docs/FOUNDATION.md).
