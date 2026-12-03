@@ -285,6 +285,30 @@ def test_advanced_checkpoint_resume_and_bad_state(model):
         MarketEngine.restore(cfg, canonical_line(compromised))
 
 
+@pytest.mark.parametrize(
+    ("model", "component", "invalid_variance"),
+    [
+        ("F4", 0, 4e-8),
+        ("F4-R", 0, 4e-8),
+        ("F4-R", -1, 1e-5),
+        ("F4-R", 0, 0.0026),
+    ],
+    ids=["uncapped-below-omega", "capped-below-omega", "issuer-below-omega", "above-cap"],
+)
+def test_checkpoint_rejects_resealed_variance_outside_component_bounds(
+    model, component, invalid_variance
+):
+    cfg = advanced(model)
+    engine = MarketEngine(cfg)
+    engine.advance(1)
+    raw = json.loads(engine.checkpoint())
+    raw.pop("integrity_sha256")
+    raw["advanced"]["state"][component] = invalid_variance
+    compromised = raw | {"integrity_sha256": sha256(canonical_line(raw)[:-1]).hexdigest()}
+    with pytest.raises(MarketError, match="Checkpoint variance outside its domain"):
+        MarketEngine.restore(cfg, canonical_line(compromised))
+
+
 def test_f4r_checkpoint_continues_in_a_fresh_process(tmp_path):
     cfg = advanced(horizon=25)
     engine = MarketEngine(cfg)

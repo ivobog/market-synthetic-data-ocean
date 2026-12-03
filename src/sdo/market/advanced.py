@@ -219,7 +219,9 @@ class AdvancedState:
         cap_counts = np.array([integer(x, "checkpoint cap count", 0, maximum) for x in counts])
         if self.model == "F6":
             self._valid_log_variance(restored)
-        elif not np.all(restored > 0) or (self.cap is not None and np.any(restored > self.cap)):
+        elif np.any(restored < self.omega) or (
+            self.cap is not None and np.any(restored > self.cap)
+        ):
             raise MarketError("Checkpoint variance outside its domain")
         if not transitions and (not np.array_equal(self.state, restored) or self.regime == 1):
             raise MarketError("Checkpoint changed initial advanced state")
