@@ -225,7 +225,9 @@ def validate_row(name, row):
             raise ArtifactError(f"Nonfinite public value in {key}")
         safe_text(value)
     reason = row.get("reason_code")
-    if reason is not None and (type(reason) is not str or not re.fullmatch(r"[A-Z_]+", reason)):
+    if reason is not None and (
+        type(reason) is not str or not re.fullmatch(r"[A-Z][A-Z0-9_]*", reason)
+    ):
         raise ArtifactError("Unexpected public reason code")
     references = row.get("source_refs", ())
     if name in (REL, OBS) and type(references) is not list:
