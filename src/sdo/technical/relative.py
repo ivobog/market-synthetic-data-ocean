@@ -1,6 +1,7 @@
 """Basis-qualified endpoint and relative performance observations."""
 
 import math
+from datetime import UTC
 
 from .indicators import RETURN_FIELDS
 from .inputs import (
@@ -80,11 +81,19 @@ def endpoint_return(first, last, *, adjacent=False, cutoff=None):
     value = last["value"] / first["value"] - 1
     if not _gross(value):
         return result | {"status": INVALID, "reason_code": "INVALID_GROSS_RETURN"}
+    available_at = _last_clock(first, last)
+    observed_at = parse_stamp(available_at)
+    for endpoint in (first, last):
+        if endpoint.get("observed_at") is not None:
+            observed_at = max(observed_at, parse_stamp(endpoint["observed_at"]))
+    if cutoff is not None:
+        observed_at = max(observed_at, cutoff.astimezone(UTC))
     return result | {
         "value": value,
         "status": AVAILABLE,
         "reason_code": None,
-        "available_at": _last_clock(first, last),
+        "available_at": available_at,
+        "observed_at": stamp(observed_at),
         "valid_support": 2,
         "interval_kind": "ADJACENT_EXCHANGE_SESSIONS" if distance == 1 else "ENDPOINT_INTERVAL",
     }

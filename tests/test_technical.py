@@ -1,7 +1,7 @@
 import csv
 import io
 import math
-from datetime import timedelta
+from datetime import timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 
@@ -24,7 +24,7 @@ from sdo.technical import (
     rolling_change,
 )
 from sdo.technical.indicators import FIELDS, IndicatorState
-from sdo.technical.inputs import stamp
+from sdo.technical.inputs import parse_stamp, stamp
 from sdo.technical.portfolios import portfolio_step, validate_weights
 
 CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
@@ -272,14 +272,19 @@ def test_available_relative_returns_endpoint_and_rolling_change():
         assert compare_returns(a, b | change)["status"] == "INVALID"
     assert compare_returns(a, b | {"value": None, "status": "MISSING"})["relative_return"] is None
     first = stream[-2]
-    assert (
-        endpoint_return(
-            first.observation(0, "close"), current.observation(0, "close"), adjacent=True
-        )["status"]
-        == "AVAILABLE"
-    )
-    endpoint = endpoint_return(stream[0].observation(0, "close"), current.observation(0, "close"))
-    assert endpoint["interval_kind"] == "ENDPOINT_INTERVAL"
+    close = current.observation(0, "close")
+    for snapshot, kind in (
+        (first, "ADJACENT_EXCHANGE_SESSIONS"),
+        (stream[0], "ENDPOINT_INTERVAL"),
+    ):
+        prior_close = snapshot.observation(0, "close")
+        endpoint = endpoint_return(prior_close, close, adjacent=snapshot is first)
+        assert endpoint["status"] == "AVAILABLE"
+        assert endpoint["interval_kind"] == kind
+        assert endpoint["value"] == close["value"] / prior_close["value"] - 1
+        assert endpoint["available_at"] == close["available_at"]
+        assert endpoint["observed_at"] == close["observed_at"]
+        assert parse_stamp(endpoint["observed_at"]) >= parse_stamp(endpoint["available_at"])
     assert (
         endpoint_return(
             stream[0].observation(0, "close"), current.observation(0, "close"), adjacent=True
@@ -293,6 +298,46 @@ def test_available_relative_returns_endpoint_and_rolling_change():
         100 * (later["relative_return"] - prior["relative_return"])
     )
     assert changes["log_spread_change"] == pytest.approx(later["log_spread"] - prior["log_spread"])
+
+
+def test_endpoint_return_waits_for_delayed_earlier_close():
+    stream = list(snapshots(config(2, 8), window=(0, 4)))
+    first, last = (snap.observation(0, "close") for snap in (stream[0], stream[-1]))
+    boundary = parse_stamp(last["observed_at"]) + timedelta(days=1)
+    first |= {"available_at": stamp(boundary), "observed_at": stamp(boundary)}
+    before = endpoint_return(first, last, cutoff=boundary - timedelta(microseconds=1))
+    assert (before["status"], before["reason_code"]) == ("MISSING", "ENDPOINT_UNAVAILABLE")
+    assert before["available_at"] is None and before["value"] is None
+    available = endpoint_return(first, last)
+    assert endpoint_return(first, last, cutoff=boundary) == available
+    assert available["status"] == "AVAILABLE"
+    assert available["available_at"] == available["observed_at"] == stamp(boundary)
+    assert available["value"] == last["value"] / first["value"] - 1
+    assert available["interval_kind"] == "ENDPOINT_INTERVAL"
+    assert available["window_start"] == first["session_date"]
+    assert available["window_end"] == available["session_date"] == last["session_date"]
+    assert available["source_refs"] == first["source_refs"] + last["source_refs"]
+
+
+def test_endpoint_return_reconciles_source_observation_clocks_and_cutoff():
+    first, last = (snap.observation(0, "close") for snap in snapshots(config(2, 8), window=(0, 2)))
+    availability = parse_stamp(last["available_at"])
+    observed = parse_stamp(last["observed_at"]) + timedelta(minutes=1)
+    first |= {"observed_at": stamp(observed)}
+    from_sources = endpoint_return(first, last, cutoff=availability)
+    assert from_sources["status"] == "AVAILABLE"
+    assert from_sources["available_at"] == stamp(availability)
+    assert from_sources["observed_at"] == stamp(observed)
+    later = observed + timedelta(microseconds=1)
+    assert endpoint_return(first, last, cutoff=later) == from_sources | {
+        "observed_at": stamp(later)
+    }
+    offset_cutoff = later.astimezone(timezone(timedelta(hours=2)))
+    assert endpoint_return(first, last, cutoff=offset_cutoff) == endpoint_return(
+        first, last, cutoff=later
+    )
+    del first["observed_at"], last["observed_at"]
+    assert endpoint_return(first, last)["observed_at"] == stamp(availability)
 
 
 def test_csv_contract_roundtrip_financial_withholding_and_coverage(tmp_path):
