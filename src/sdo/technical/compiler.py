@@ -297,3 +297,8 @@ def compile_history(world, universe, calendar, initial_index, records, *, shares
         snapshot = compiler.advance(index, rows, emit=start <= index)
         if snapshot is not None:
             yield snapshot
+    if window is not None:
+        for missing in range(compiler.next_index, stop):
+            snapshot = compiler.advance(missing, (), emit=start <= missing)
+            if snapshot is not None:
+                yield snapshot

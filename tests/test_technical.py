@@ -116,7 +116,7 @@ def test_future_shares_basis_currency_and_identity_are_unqualified():
     case = config(2, 1)
     engine, quotes = raw_records(case)
     cash = {
-        row.entity_id: ShareCount(1000, engine.calendar.at(0).close_utc, "fixture:future")
+        row.entity_id: ShareCount(1000, engine.calendar.at(0).open_utc, "fixture:future")
         for row in case.listings
     }
     compiler = ObservationCompiler(
@@ -413,9 +413,10 @@ def test_future_source_does_not_rewrite_completed_snapshot():
             row = row.copy()
             set_price(row, 600.0)
         changed.append((table, row))
-    assert digest(snapshots(case, records=iter(history), window=(20, 23))) == digest(
-        snapshots(case, records=iter(changed), window=(20, 23))
-    )
+    ordinary = digest(snapshots(case, records=iter(history), window=(20, 25)))
+    altered = digest(snapshots(case, records=iter(changed), window=(20, 25)))
+    assert {i: ordinary[i] for i in (20, 21, 22)} == {i: altered[i] for i in (20, 21, 22)}
+    assert ordinary[23] != altered[23]
 
 
 def test_conflicting_fund_membership_and_late_input_clocks():
@@ -444,3 +445,11 @@ def test_conflicting_fund_membership_and_late_input_clocks():
     assert next(r for r in second.fund_rows if r["fund_id"] == "fund:SPY")["reason_code"] == (
         "PRIOR_CLOSE_UNAVAILABLE"
     )
+
+
+def test_explicit_observation_window_marks_trailing_expected_session_missing():
+    case = config(2, 4)
+    raw = [r for r in iter_native(case, include_warmup=True) if r[1].get("session_index") != 3]
+    (latest,) = snapshots(case, records=iter(raw), window=(3, 4))
+    assert latest.session.index == 3
+    assert latest.observation(0, "close")["reason_code"] == "EXPECTED_SESSION_RECORD_MISSING"

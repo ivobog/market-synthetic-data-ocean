@@ -176,9 +176,7 @@ class Portfolios:
         )
         day, prior_day = session.date.isoformat(), previous_session.date.isoformat()
         sizes = None
-        if len(self.shares) and all(
-            row and row.known_at <= session.open_utc for row in self.shares
-        ):
+        if len(self.shares) and all(row and row.known_at < session.open_utc for row in self.shares):
             with np.errstate(over="ignore", invalid="ignore"):
                 sizes = prior.data[:, 3] * np.array(
                     [row.shares for row in self.shares], dtype=float
