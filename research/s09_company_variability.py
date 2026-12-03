@@ -15,7 +15,7 @@ from time import perf_counter
 from sdo.finance.economics import CompanyHistory, Economy
 from sdo.finance.history import CompanyInput, history_records
 from sdo.finance.ledger import FINANCING, JOURNAL
-from sdo.finance.observations import GROWTH, DisclosedQuarter, compile_financial
+from sdo.finance.observations import GROWTH, DisclosedQuarter, DistressNotice, compile_financial
 from sdo.finance.qualification import audit_history, audit_observations
 
 POPULATION = 625
@@ -58,6 +58,23 @@ def disclosure_fixture(history):
             )
 
 
+def study_observations(history, cutoff=CUTOFF, *, audit=False):
+    """Admit historical reports and the separately timed terminal notice for S09."""
+    world, issuer = history.config.world, history.issuer
+    reports = tuple(disclosure_fixture(history))
+    terminal = next((row for row in history.results if row.status == "DISTRESSED"), None)
+    notice = None
+    if terminal is not None:
+        at = terminal.distress_at
+        notice = DistressNotice(
+            world, issuer, at, at + timedelta(days=35), f"fixture:distress:{terminal.period.id}"
+        )
+    rows = compile_financial(world, issuer, cutoff, reports, distress=notice)
+    if audit or notice is not None:
+        audit_observations(rows, reports, cutoff, distress=notice)
+    return rows
+
+
 def exact(row):
     return Fraction(*row["exact_ratio"]) if row["value"] is not None else None
 
@@ -91,8 +108,7 @@ def world(phase, index):
     for i, item in enumerate(inputs()):
         history = CompanyHistory(model, item.issuer, item.sector)
         history.advance(QUARTERS)
-        reports = tuple(disclosure_fixture(history))
-        rows = compile_financial(model.world, item.issuer, CUTOFF, reports)
+        rows = study_observations(history, CUTOFF, audit=i < 5)
         rates = [rows[f"{name}_growth_ttm_yoy"] for name in GROWTH]
         for name, record in zip(GROWTH, rates, strict=True):
             counts[f"{name}:{record['reason_code']}"] += 1
@@ -137,7 +153,6 @@ def world(phase, index):
                 counts["declines"] += len(row["declined"])
         if i < 5:
             audit_history(tuple(history_records(history)), item)
-            audit_observations(rows, reports, CUTOFF)
             counts["independently_checked_issuers"] += 1
 
     assert sum(counts[key] for key in ("closed", "distressed", "censored")) == POPULATION * QUARTERS

@@ -34,10 +34,12 @@ An explicit qualified distress notice suppresses ordinary values from its known-
 
 The integrated engineering workload uses the existing fictional market roles. Listings with XLF and XLRE labels are explicitly generic operating-company stress fixtures in that workload. The standalone economics study uses nonfinancial sector labels throughout.
 
+The independent review accepted the model, fiscal, availability and fixed-share conventions for fictional use. The corrected S09 analysis uses the benchmark's 35-calendar-day delay from actual terminal distress to notice availability. Ordinary reports follow the existing causal eligibility rules until that notice arrives. The original study protocol and its execution provenance remain available. [S09 protocol clarification](../research/SDO_04B_S09_PROTOCOL.md#post-review-b01-protocol-clarification)
+
 ## Evidence and continuation
 
 `CompanyHistory` supports fiscal-boundary deterministic replay. A checkpoint binds the model, trait and recurrence state plus canonical journal and economic digests. Replay reconstructs actual balances, facility and terminal state from the same qualified prefix. Absolute-quarter semantic keys reconstruct the required draw state without copying a mutable generator beyond a quarter. This is a finance-only checkpoint contract.
 
 `HistoryRequest` seals model, issuing population, qualified financing inputs and horizon with exact Git revision and dependency lock. `iter_history_records` checks the identity and artifact manifest, then streams one issuer at a time for later as-of snapshots. Availability and valuation inputs must still be qualified at each new evaluation clock. Warm reuse is measured separately. The independent qualification path starts with retained traits, fixed innovations, original ledger data and explicitly disclosed inputs, and checks recurrence, native postings, chronology, source clocks, accounting and financial observation ratios. Model parameters remain illustrative.
 
-[Proposed decisions](SDO_DECISION_REGISTER_v1.0.5-proposed.md) · [Accounting ledger](ACCOUNTING_LEDGER.md) · [Mathematical reference](SDO_MATHEMATICAL_REFERENCE.md#7-accounting-and-company-economics)
+[Accepted decisions and revised cold budget](SDO_DECISION_REGISTER_v1.0.5.md) · [Accounting ledger](ACCOUNTING_LEDGER.md) · [Mathematical reference](SDO_MATHEMATICAL_REFERENCE.md#7-accounting-and-company-economics)
