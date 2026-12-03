@@ -17,7 +17,7 @@ from .isolation import IsolationUnavailable
 from .market.records import BARS, QUOTES, SESSIONS
 from .market.spec import MarketConfig
 from .predictions import evaluate, isolation_evidence
-from .public_data import FUND_BARS, FUND_QUOTES, MEMBERS, OBS, REL, json_rows
+from .public_data import FUND_BARS, FUND_QUOTES, MEMBERS, OBS, REL, json_rows, verify_public
 from .technical.inputs import parse_stamp
 
 VERDICTS = {
@@ -572,8 +572,8 @@ def qualify(
         key = evidence["mutation"]["mechanism"]
         require(key in MUTATIONS and key not in challenge_cases, "Unexpected challenge identity")
         challenge_cases[key] = evidence["status"]
-    if pair is not None or challenge_cases:
-        activation = check_pair(*pair) if pair is not None else None
+    activation = check_pair(*pair) if pair is not None else None
+    if activation is not None or challenge_cases:
         complete = set(challenge_cases) == set(MUTATIONS)
         failed = any(value != "PASS" for value in challenge_cases.values())
         status = (
@@ -593,24 +593,53 @@ def qualify(
         )
         record("WORKLOADS", details, verdict)
     if public is not None:
+        handoff = verify_public(public, scan=False)
+        bound = all(handoff[key] == dataset[key] for key in ("dataset_id", "manifest_sha256"))
+        temporal = {
+            "status": "PASS" if bound else "FAIL",
+            "verified_dataset_sha256": dataset["manifest_sha256"],
+            "handoff_dataset_sha256": handoff["manifest_sha256"],
+            "scope": "relative session, anchors, availability and retained source clocks",
+        }
+        paired = {"status": "NOT_RUN"}
+        if activation is not None:
+            if Path(pair[1]).resolve() == root.resolve():
+                verify_artifact(pair[0])
+                paired = {"status": "PASS", "receipt": activation}
+            else:
+                paired = {
+                    "status": "INCONCLUSIVE",
+                    "reason": "Pair does not contain this treatment",
+                }
+        prediction = {"status": "NOT_RUN"}
+        if predictions is not None and bound:
+            truth = evaluate(predictions, run)
+            restricted = (
+                truth["prediction_count"] > 0 and truth["scoring_access"] == "linux-landlock"
+            )
+            prediction = {"status": "PASS" if restricted else "INCONCLUSIVE", "receipt": truth}
         try:
-            isolation = isolation_evidence(public, run)
+            isolation = {"status": "PASS", "receipt": isolation_evidence(public, run)}
         except IsolationUnavailable as exc:
-            record("C11", None, "BLOCKED", str(exc))
-        else:
-            truth = evaluate(predictions, run) if predictions is not None else None
-            complete = (
-                pair is not None
-                and truth is not None
-                and truth["prediction_count"] > 0
-                and truth["scoring_access"] == "linux-landlock"
-            )
-            record(
-                "C11",
-                {"isolation": isolation, "frozen_prediction": truth},
-                "PASS" if complete else "INCONCLUSIVE",
-            )
-        record("SMOKE", {"public_dataset": dataset["dataset_id"]})
+            isolation = {"status": "BLOCKED", "reason": str(exc)}
+        evidence = {
+            "temporal_integrity": temporal,
+            "paired_causality": paired,
+            "process_isolation": isolation,
+            "prediction_integrity": prediction,
+        }
+        statuses = {item["status"] for item in evidence.values()}
+        verdict = (
+            "BLOCKED"
+            if "BLOCKED" in statuses
+            else "FAIL"
+            if "FAIL" in statuses
+            else "PASS"
+            if statuses == {"PASS"}
+            else "INCONCLUSIVE"
+        )
+        record("C11", evidence, verdict, isolation.get("reason"))
+        record("SMOKE", {"public_dataset": dataset["dataset_id"]}, "PASS" if bound else "FAIL")
     qualification = new_invocation_id()
     records = []
     for key, (gate, metric) in CHECKS.items():

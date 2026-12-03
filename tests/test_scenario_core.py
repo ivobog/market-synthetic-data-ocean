@@ -404,6 +404,13 @@ def test_actual_isolated_process_or_explicit_platform_block(clean_and_pair, tmp_
     except IsolationUnavailable as exc:
         result = qualify("FIXTURE", treated, CATALOGUE, pair=(baseline, treated), public=hand)
         assert result["gates"]["G3"] == "BLOCKED" and not result["certified"]
+        evidence = next(
+            row["observed_value"] for row in result["results"] if row["check_id"] == "C11"
+        )
+        assert evidence["temporal_integrity"]["status"] == "PASS"
+        assert evidence["paired_causality"]["status"] == "PASS"
+        assert evidence["process_isolation"]["status"] == "BLOCKED"
+        assert evidence["prediction_integrity"]["status"] == "NOT_RUN"
         print("CORE_ISOLATION " + json.dumps({"status": "BLOCKED", "reason": str(exc)}))
         if sys.platform == "linux":
             pytest.skip("Landlock unavailable on this host")
@@ -413,4 +420,27 @@ def test_actual_isolated_process_or_explicit_platform_block(clean_and_pair, tmp_
         frozen = freeze(hand, tmp_path, CATALOGUE, experiment=exp, cutoff=cutoff, **LINEAGE)
         assert evaluate(frozen, treated)["prediction_count"] == 11
         assert verify_predictions(frozen, hand)[0]["access_mode"] == "linux-landlock"
-        print("CORE_ISOLATION " + json.dumps(proof | {"status": "PASS", "predictions": 11}))
+        unrelated = results["F4-R"][1:]
+        result = qualify(
+            "FIXTURE",
+            treated,
+            CATALOGUE,
+            pair=unrelated,
+            public=hand,
+            predictions=frozen,
+        )
+        c11 = next(row for row in result["results"] if row["check_id"] == "C11")
+        components = {key: value["status"] for key, value in c11["observed_value"].items()}
+        assert components == {
+            "temporal_integrity": "PASS",
+            "paired_causality": "INCONCLUSIVE",
+            "process_isolation": "PASS",
+            "prediction_integrity": "PASS",
+        }
+        assert c11["status"] == "INCONCLUSIVE" and not result["certified"]
+        print(
+            "CORE_ISOLATION "
+            + json.dumps(
+                proof | {"status": "PASS", "predictions": 11, "unrelated_pair_c11": c11["status"]}
+            )
+        )

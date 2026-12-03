@@ -13,7 +13,7 @@ from .core import ATTRIBUTION
 from .identity import RunIdentity
 from .isolation import IsolationUnavailable, restrict_to
 from .market.records import canonical_line, utc_text
-from .public_data import REL, json_rows, validate_row, verify_public
+from .public_data import REL, admitted_relative_rows, json_rows, validate_row, verify_public
 from .technical.inputs import parse_stamp
 
 METHOD = {
@@ -132,7 +132,9 @@ def score_public(root, cutoff, experiment):
     manifest = verify_public(root, scan=False)
     if REL not in {entry["path"] for entry in manifest["files"]}:
         raise ArtifactError("Dataset does not contain relative observations")
-    rows = list(rank_observations(json_rows(Path(root) / REL), parse_stamp(cutoff), experiment))
+    rows = list(
+        rank_observations(admitted_relative_rows(Path(root)), parse_stamp(cutoff), experiment)
+    )
     return {
         "dataset_id": manifest["dataset_id"],
         "dataset_sha256": manifest["manifest_sha256"],
@@ -240,7 +242,7 @@ def verify_predictions(directory, public):
         listing_ids.add(row["listing_id"])
     expected = list(
         rank_observations(
-            json_rows(Path(public) / REL),
+            admitted_relative_rows(Path(public)),
             parse_stamp(protocol["cutoff"]),
             protocol["experiment_id"],
         )

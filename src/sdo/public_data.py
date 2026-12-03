@@ -5,7 +5,7 @@ import io
 import math
 import re
 from collections import Counter
-from datetime import timedelta
+from itertools import groupby
 
 from ._contracts import canonical_json, digest, fields, integer, iso_date, strict_json
 from .artifacts import (
@@ -16,16 +16,20 @@ from .artifacts import (
     _directory,
     _verify_files,
 )
+from .calendar import FIRST_DATE, CalendarSpec, SessionCalendar
 from .identity import _ENTITY_FIELDS, _entity
+from .market.records import SESSIONS
 from .technical.compatibility import Catalogue
-from .technical.indicators import FIELDS
-from .technical.inputs import FUND_BASIS, PRICE_BASIS, RETURN_BASIS, parse_stamp
+from .technical.indicators import FIELDS, RETURN_FIELDS
+from .technical.inputs import FUND_BASIS, PRICE_BASIS, RETURN_BASIS, parse_stamp, source_id
+from .technical.portfolios import FUND_DELAY, STOCK_DELAY
 
 MANIFEST = "dataset_manifest.json"
 CONTRACT = "sdo-core-market-public-v1"
 ADVERSARIAL_CONTRACT = "sdo-core-market-adversarial-v1"
 OBS = "native/technical_observations.jsonl"
 REL = "native/relative_performance.jsonl"
+_RELATIVE_INPUTS = {*RETURN_FIELDS.values(), "close"}
 FUND_QUOTES = "native/fund_quotes.jsonl"
 FUND_BARS = "native/fund_bars.jsonl"
 MEMBERS = "native/memberships.jsonl"
@@ -277,6 +281,10 @@ def validate_row(name, row):
         if name != FUND_BARS:
             integer(row["volume"], "volume", 0, (1 << 63) - 1)
     if name == REL and row["status"] == "AVAILABLE":
+        if row["available_at"] is None:
+            raise ArtifactError("Missing relative availability")
+        if parse_stamp(row["available_at"]).date() < iso_date(row["session_date"]):
+            raise ArtifactError("Premature relative availability before its economic session")
         if row["qualification"] != "QUALIFIED" or any(
             type(row[k]) not in (int, float) or not math.isfinite(row[k])
             for k in ("relative_return", "log_spread")
@@ -346,20 +354,19 @@ def json_rows(path):
             yield row
 
 
-def _scan_table(path, name, sessions, entities, catalogue):
+def _table_rows(path, name, sessions, entities, catalogue, *, rows=None):
     seen = set()
     last_index = None
-    counts = Counter()
-    number = 0
     sidecar = name.endswith("/observations.jsonl")
-    for row in json_rows(path):
-        number += 1
+    for number, row in enumerate(json_rows(path) if rows is None else rows, 1):
         if sidecar:
             _sidecar(row, catalogue)
             if number != 1 or row["session_date"] != name.split("/")[1]:
                 raise ArtifactError("Conflicting observation sidecar session")
+            yield row
             continue
-        validate_row(name, row)
+        if rows is None:
+            validate_row(name, row)
         index = row.get("session_index")
         if name not in (_UNIVERSE, "native/sessions.jsonl"):
             session = sessions.get(index)
@@ -371,13 +378,13 @@ def _scan_table(path, name, sessions, entities, catalogue):
                 raise ArtifactError("Conflicting world identity")
             if name == OBS and row["status"] == "AVAILABLE":
                 close = parse_stamp(session["close_utc"])
-                delay = 25 if row["basis_id"] == FUND_BASIS else 20
+                delay = FUND_DELAY if row["basis_id"] == FUND_BASIS else STOCK_DELAY
                 observed = parse_stamp(row["observed_at"])
                 if observed.date() < close.date():
                     raise ArtifactError("Stale observation")
                 if observed < close:
                     raise ArtifactError("Forming-session observation")
-                if parse_stamp(row["available_at"]) < close + timedelta(minutes=delay):
+                if parse_stamp(row["available_at"]) < close + delay:
                     raise ArtifactError("Premature source availability")
                 if any(ref.rsplit("/", 1)[-1] > row["session_date"] for ref in row["source_refs"]):
                     raise ArtifactError("Future source reference")
@@ -403,9 +410,203 @@ def _scan_table(path, name, sessions, entities, catalogue):
         if identity in seen:
             raise ArtifactError("Duplicate public record")
         seen.add(identity)
+        yield row
+
+
+def _scan_table(path, name, sessions, entities, catalogue, *, rows=None):
+    counts = Counter()
+    number = 0
+    for row in _table_rows(path, name, sessions, entities, catalogue, rows=rows):
+        number += 1
         if "status" in row:
             counts[row["status"]] += 1
     return number, dict(counts)
+
+
+def _calendar_for_relative(sessions):
+    if not sessions:
+        raise ArtifactError("Relative observations require public exchange sessions")
+    first_index = min(sessions)
+    first = sessions[first_index]
+    calendar = SessionCalendar(
+        CalendarSpec(
+            first["mic"],
+            iso_date(first["session_date"]),
+            FIRST_DATE,
+            iso_date(sessions[max(sessions)]["session_date"]),
+            first["calendar_version"],
+        )
+    )
+    for index, row in sessions.items():
+        actual = calendar.at(index - first_index)
+        if (
+            (row["mic"], row["calendar_version"], row["session_date"], row["world_id"])
+            != (actual.mic, actual.calendar_version, actual.date.isoformat(), first["world_id"])
+            or parse_stamp(row["open_utc"]) != actual.open_utc
+            or parse_stamp(row["close_utc"]) != actual.close_utc
+            or row["early_close"] is not actual.early_close
+        ):
+            raise ArtifactError(
+                "Public relative calendar session or clock differs from the exchange"
+            )
+    return calendar, first_index
+
+
+def _relative_clock(row, sessions, calendar, origin_index):
+    index = row["session_index"]
+    session = sessions.get(index)
+    if session is None or any(
+        row[key] != session[key] for key in ("session_date", "mic", "calendar_version", "world_id")
+    ):
+        raise ArtifactError("Conflicting relative calendar or economic session")
+    start_index = integer(row["window_start_index"], "relative window start", -10000)
+    end_index = integer(row["window_end_index"], "relative window end", -10000)
+    start = iso_date(row["window_start"])
+    end = iso_date(row["session_date"])
+    if (
+        end_index != index
+        or row["window_end"] != row["session_date"]
+        or start_index >= end_index
+        or start >= end
+        or calendar.on(start).index + origin_index != start_index
+    ):
+        raise ArtifactError("Invalid relative window anchors")
+    field = row["field_id"]
+    if row["kind"] == "ROLLING":
+        if RETURN_FIELDS.get(end_index - start_index) != field:
+            raise ArtifactError("Relative window anchors do not match the return horizon")
+    elif row["kind"] != "DIRECT_ENDPOINT" or field != "endpoint_price_return":
+        raise ArtifactError("Unsupported available relative observation kind")
+    if not (
+        str(row["entity_id"]).startswith("listing:")
+        and str(row["benchmark_id"]).startswith("fund:")
+        and row["benchmark_basis_id"] == FUND_BASIS
+    ):
+        raise ArtifactError("Invalid relative source identities")
+    if any(ref.rsplit("/", 1)[-1] > row["session_date"] for ref in row["source_refs"]):
+        raise ArtifactError("Future relative source reference")
+    for_identity = (
+        (row["entity_id"], PRICE_BASIS, STOCK_DELAY),
+        (row["benchmark_id"], FUND_BASIS, FUND_DELAY),
+    )
+    refs = {
+        source_id(row["world_id"], entity, basis, day)
+        for entity, basis, _ in for_identity
+        for day in (row["window_start"], row["window_end"])
+    }
+    if len(row["source_refs"]) != len(refs) or set(row["source_refs"]) != refs:
+        raise ArtifactError("Relative source references do not match the entities and anchors")
+    available = parse_stamp(row["available_at"])
+    close = calendar.at(index - origin_index).close_utc
+    if available < max(close + delay for _, _, delay in for_identity):
+        raise ArtifactError("Premature relative availability for the regular-session close")
+    return available, for_identity
+
+
+def _check_retained_legs(row, available, identities, observed):
+    source_fields = ("close", row["field_id"]) if row["kind"] == "ROLLING" else ("close",)
+    for entity, basis, _ in identities:
+        for field in source_fields:
+            source = observed.get((entity, field))
+            if source is None:
+                continue  # The independently verified session clock still applies.
+            validate_row(OBS, source)
+            keys = ("world_id", "mic", "calendar_version", "session_date")
+            if field != "close":
+                keys += ("window_start", "window_start_index", "window_end", "window_end_index")
+            if (
+                source["basis_id"] != basis
+                or any(source[key] != row[key] for key in keys)
+                or source["status"] != "AVAILABLE"
+            ):
+                raise ArtifactError("Retained relative source does not match the observation")
+            if available < parse_stamp(source["available_at"]):
+                raise ArtifactError("Relative clock precedes retained relative source availability")
+
+
+def _older_close_clocks(path, index):
+    """Resolve a retained direct-endpoint start outside the rolling lookback."""
+    clocks = {}
+    for row in json_rows(path):
+        if row["session_index"] > index:
+            break
+        if row["session_index"] == index and row["field_id"] == "close":
+            clocks[row["entity_id"]] = row["available_at"]
+    return clocks
+
+
+def admitted_relative_rows(root, *, sessions=None, observations=None):
+    """Read relative rows with public-only clocks before ranking or artifact admission."""
+    if sessions is None:
+        sessions = {}
+        _scan_table(root / SESSIONS, SESSIONS, sessions, set(), None)
+    calendar, origin_index = _calendar_for_relative(sessions)
+    if observations is None:
+        observations = json_rows(root / OBS)
+    groups = groupby(observations, key=lambda row: row["session_index"])
+    pending = next(groups, None)
+    last = None
+    observed = {}
+    close_clocks = {}
+    horizon = max(RETURN_FIELDS)
+    for row in json_rows(root / REL):
+        validate_row(REL, row)
+        if row["status"] == "AVAILABLE":
+            available, identities = _relative_clock(row, sessions, calendar, origin_index)
+            index = row["session_index"]
+            if index != last:
+                if last is not None and index < last:
+                    raise ArtifactError("Out-of-order available relative session")
+                close_clocks = {
+                    i: clocks for i, clocks in close_clocks.items() if i >= index - horizon
+                }
+                observed = {}
+                while pending is not None and pending[0] <= index:
+                    i, sources = pending
+                    if i >= index - horizon:
+                        close_clocks[i] = {}
+                        for source in sources:
+                            key = (source["entity_id"], source["field_id"])
+                            if key[1] == "close":
+                                close_clocks[i][key[0]] = source["available_at"]
+                            if i == index and key[1] in _RELATIVE_INPUTS:
+                                if key in observed:
+                                    raise ArtifactError("Ambiguous retained relative source")
+                                observed[key] = source
+                    pending = next(groups, None)
+                last = index
+            _check_retained_legs(row, available, identities, observed)
+            start = row["window_start_index"]
+            earlier = close_clocks.get(start, {})
+            if row["kind"] == "DIRECT_ENDPOINT" and start < index - horizon and start in sessions:
+                earlier = _older_close_clocks(root / OBS, start)
+            for entity, _, _ in identities:
+                if entity in earlier:
+                    clock = earlier[entity]
+                    if clock is None or parse_stamp(clock) > available:
+                        raise ArtifactError(
+                            "Relative clock precedes retained relative source availability"
+                        )
+        yield row
+
+
+def _observations_and_relatives(root, sessions, entities, catalogue):
+    counts = Counter()
+    number = 0
+
+    def observations():
+        nonlocal number
+        for row in _table_rows(root / OBS, OBS, sessions, entities, catalogue):
+            counts[row["status"]] += 1
+            number += 1
+            yield row
+
+    observed = observations()
+    relatives = admitted_relative_rows(root, sessions=sessions, observations=observed)
+    relative_summary = _scan_table(root / REL, REL, sessions, entities, catalogue, rows=relatives)
+    for _ in observed:
+        pass  # Check technical rows even when no available return used them.
+    return {REL: relative_summary, OBS: (number, dict(counts))}
 
 
 def _scan_csv(path, name, catalogue):
@@ -445,14 +646,23 @@ def verify_public(directory, *, catalogue: Catalogue | None = None, scan=True, a
         _verify_files(root, entries, ignored=MANIFEST)
         if scan:
             sessions, entities = {}, set()
-            priorities = {_UNIVERSE: 0, "native/sessions.jsonl": 1}
+            priorities = {_UNIVERSE: 0, SESSIONS: 1}
+            relative_summaries = None
             for item in sorted(manifest["files"], key=lambda f: priorities.get(f["path"], 2)):
                 name = item["path"]
-                count, statuses = (
-                    _scan_csv(root / name, name, catalogue)
-                    if name.endswith(".csv")
-                    else _scan_table(root / name, name, sessions, entities, catalogue)
-                )
+                if name in (REL, OBS):
+                    if relative_summaries is None:
+                        relative_summaries = _observations_and_relatives(
+                            root,
+                            sessions,
+                            entities,
+                            catalogue,
+                        )
+                    count, statuses = relative_summaries[name]
+                elif name.endswith(".csv"):
+                    count, statuses = _scan_csv(root / name, name, catalogue)
+                else:
+                    count, statuses = _scan_table(root / name, name, sessions, entities, catalogue)
                 if (count, statuses) != (item["records"], item["statuses"]):
                     raise ArtifactError("Public record or status counts differ")
         return manifest
