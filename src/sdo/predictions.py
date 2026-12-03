@@ -5,10 +5,12 @@ import os
 import re
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 from ._contracts import canonical_json, digest, fields, strict_json
 from .artifacts import ArtifactError, publish_artifact, verify_artifact
+from .calendar import CALENDAR_VERSION, FIRST_DATE, LAST_DATE, CalendarSpec, SessionCalendar
 from .core import ATTRIBUTION
 from .identity import RunIdentity
 from .isolation import IsolationUnavailable, restrict_to
@@ -126,14 +128,18 @@ def isolation_evidence(public, run):
     }
 
 
-def score_public(root, cutoff, experiment):
+def score_public(root, cutoff, experiment, *, scoring_calendar=None):
     if not re.fullmatch(r"[0-9a-f]{32}", experiment):
         raise ArtifactError("Expected an opaque experiment identifier")
     manifest = verify_public(root, scan=False)
     if REL not in {entry["path"] for entry in manifest["files"]}:
         raise ArtifactError("Dataset does not contain relative observations")
     rows = list(
-        rank_observations(admitted_relative_rows(Path(root)), parse_stamp(cutoff), experiment)
+        rank_observations(
+            admitted_relative_rows(Path(root), scoring_calendar=scoring_calendar),
+            parse_stamp(cutoff),
+            experiment,
+        )
     )
     return {
         "dataset_id": manifest["dataset_id"],
@@ -281,8 +287,20 @@ def _main():
         if mode == "probe":
             probe(root)
         elif mode == "score":
+            # Load the fixed exchange schedule before restricting access to input files.
+            calendar = SessionCalendar(
+                CalendarSpec(
+                    "XNYS",
+                    date(2023, 11, 22),
+                    FIRST_DATE,
+                    LAST_DATE,
+                    CALENDAR_VERSION,
+                )
+            )
             restrict_to(root)
-            sys.stdout.buffer.write(canonical_json(score_public(root, *args)))
+            sys.stdout.buffer.write(
+                canonical_json(score_public(root, *args, scoring_calendar=calendar))
+            )
         else:
             raise ArtifactError("Unsupported restricted worker operation")
     except IsolationUnavailable as exc:

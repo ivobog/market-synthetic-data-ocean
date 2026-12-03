@@ -423,25 +423,29 @@ def _scan_table(path, name, sessions, entities, catalogue, *, rows=None):
     return number, dict(counts)
 
 
-def _calendar_for_relative(sessions):
+def _calendar_for_relative(sessions, scoring_calendar):
     if not sessions:
         raise ArtifactError("Relative observations require public exchange sessions")
     first_index = min(sessions)
     first = sessions[first_index]
-    calendar = SessionCalendar(
-        CalendarSpec(
-            first["mic"],
-            iso_date(first["session_date"]),
-            FIRST_DATE,
-            iso_date(sessions[max(sessions)]["session_date"]),
-            first["calendar_version"],
-        )
+    spec = CalendarSpec(
+        first["mic"],
+        iso_date(first["session_date"]),
+        FIRST_DATE,
+        iso_date(sessions[max(sessions)]["session_date"]),
+        first["calendar_version"],
     )
+    if scoring_calendar is None:
+        calendar, origin_index = SessionCalendar(spec), first_index
+    else:
+        # The three admitted venue codes use the same canonical XNYS session schedule.
+        calendar = scoring_calendar
+        origin_index = first_index - calendar.on(spec.origin).index
     for index, row in sessions.items():
-        actual = calendar.at(index - first_index)
+        actual = calendar.at(index - origin_index)
         if (
             (row["mic"], row["calendar_version"], row["session_date"], row["world_id"])
-            != (actual.mic, actual.calendar_version, actual.date.isoformat(), first["world_id"])
+            != (spec.mic, actual.calendar_version, actual.date.isoformat(), first["world_id"])
             or parse_stamp(row["open_utc"]) != actual.open_utc
             or parse_stamp(row["close_utc"]) != actual.close_utc
             or row["early_close"] is not actual.early_close
@@ -449,7 +453,7 @@ def _calendar_for_relative(sessions):
             raise ArtifactError(
                 "Public relative calendar session or clock differs from the exchange"
             )
-    return calendar, first_index
+    return calendar, origin_index
 
 
 def _relative_clock(row, sessions, calendar, origin_index):
@@ -535,12 +539,12 @@ def _older_close_clocks(path, index):
     return clocks
 
 
-def admitted_relative_rows(root, *, sessions=None, observations=None):
+def admitted_relative_rows(root, *, sessions=None, observations=None, scoring_calendar=None):
     """Read relative rows with public-only clocks before ranking or artifact admission."""
     if sessions is None:
         sessions = {}
         _scan_table(root / SESSIONS, SESSIONS, sessions, set(), None)
-    calendar, origin_index = _calendar_for_relative(sessions)
+    calendar, origin_index = _calendar_for_relative(sessions, scoring_calendar)
     if observations is None:
         observations = json_rows(root / OBS)
     groups = groupby(observations, key=lambda row: row["session_index"])
