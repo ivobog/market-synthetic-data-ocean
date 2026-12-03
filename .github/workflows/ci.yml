@@ -50,4 +50,5 @@ jobs:
         run: >-
           uv run --locked --extra verification --group dev
           pytest tests/test_rng_properties.py tests/test_f0_properties.py
-          tests/test_advanced.py tests/test_advanced_properties.py --hypothesis-show-statistics
+          tests/test_advanced.py tests/test_advanced_properties.py
+          tests/test_technical_oracles.py tests/test_technical_properties.py --hypothesis-show-statistics
