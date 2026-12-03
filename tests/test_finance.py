@@ -11,6 +11,7 @@ from finance_cases import (
     WORLD,
     at,
     canonical_mutation_control,
+    distressed_control,
     focused_financing,
     ledger,
     reference_period,
@@ -361,6 +362,56 @@ def test_independent_financing_mutations(name, control, mutate):
     mutate(rows)
     with pytest.raises(LedgerError):
         audit_company(rows)
+
+
+@pytest.mark.parametrize(
+    ("kind", "account", "tag"),
+    [("supplier_payment", "payables", "OPERATING"), ("repayment", "debt", "FINANCING")],
+)
+def test_unfunded_obligation_must_be_feasible_for_its_noncash_account(kind, account, tag):
+    control = distressed_control()
+    assert audit_company(control) == {
+        "periods": 1,
+        "transactions": 1,
+        "share_actions": 0,
+        "completed": 0,
+        "distressed": 1,
+        "open": 0,
+    }
+    altered = deepcopy(control)
+    (receipt,) = [row for table, row in altered if table == FINANCING and row["type"] == "PAYMENT"]
+    (obligation,) = receipt["obligations"]
+    assert obligation["amount_int"] == 20001 and receipt["shortfall"] == 1
+    obligation.update(kind=kind, debit=account, tag=tag)
+    reason = f"scheduled payment noncash account balance for {account}"
+    with pytest.raises(LedgerError, match=reason):
+        audit_company(altered)
+
+
+def test_unfunded_supplier_payments_use_payables_at_offset_and_accumulate_within_batch():
+    book = ledger(facility=False)
+    trade(book, "purchase", 3000)
+    when = at(2)
+    receipt = book.pay(
+        PaymentBatch(
+            "unfunded",
+            when,
+            (
+                book.entry("first", when, "supplier_payment", 10000),
+                book.entry("second", when, "operating_payment", 10001),
+            ),
+        )
+    )
+    assert receipt["journal_offset"] == receipt["shortfall"] == 1
+    assert receipt["status"] == "UNFUNDED"
+    control = list(book.records())
+    assert audit_company(control)["distressed"] == 1
+    altered = deepcopy(control)
+    (payment,) = [row for table, row in altered if table == FINANCING]
+    payment["obligations"][1].update(kind="supplier_payment", debit="payables")
+    assert all(op["amount_int"] <= 11000 for op in payment["obligations"])
+    with pytest.raises(LedgerError, match="scheduled payment noncash account balance for payables"):
+        audit_company(altered)
 
 
 def test_native_artifact_roundtrip_tamper_nonoverwrite_and_public_boundary(tmp_path):

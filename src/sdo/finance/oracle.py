@@ -185,7 +185,7 @@ def _shares(action, posting, identity):
     return quantity if posting["kind"] == "issue" else -quantity
 
 
-def _settlements(receipts, journal, cash_debt, facility, identity, begin, end):
+def _settlements(receipts, journal, balances, facility, identity, begin, end):
     last_stamp, last_offset = begin, 0
     funded, batches = set(), set()
     distressed = False
@@ -199,7 +199,7 @@ def _settlements(receipts, journal, cash_debt, facility, identity, begin, end):
             "facility receipt timed before its journal prefix",
         )
         last_stamp, last_offset = when, index
-        cash, debt = cash_debt[index]
+        cash, debt = balances[index]["cash"], -balances[index]["debt"]
         if row["type"] == "FACILITY_UPDATE":
             preceding = facility
             facility = row["facility"]
@@ -228,6 +228,7 @@ def _settlements(receipts, journal, cash_debt, facility, identity, begin, end):
             floor = _num(row["floor"])
             obligations = row["obligations"]
             identifiers = []
+            planned = balances[index].copy()
             for op in obligations:
                 tx, at = _posting(op, identity, begin, end)
                 for key, value in identity.items():
@@ -236,6 +237,17 @@ def _settlements(receipts, journal, cash_debt, facility, identity, begin, end):
                     at == when and op["credit"] == "cash" and op["tag"] != "CLOSING",
                     "improper scheduled payment",
                 )
+                # Check the full proposed batch before discretionary declines or funding.
+                # Each obligation credits cash, which may go negative during planning.
+                account, amount = op["debit"], op["amount_int"]
+                planned[account] += amount
+                balance = planned[account]
+                _need(
+                    abs(balance) <= 10**15 and (account not in _CREDITS or balance <= 0),
+                    f"scheduled payment noncash account balance for {account}",
+                )
+                planned["cash"] -= amount
+                _num(planned["cash"], -(10**15))
                 identifiers.append(tx)
             _need(len(set(identifiers)) == len(identifiers), "duplicate scheduled obligations")
             required = floor + sum(op["amount_int"] for op in obligations)
@@ -277,7 +289,8 @@ def _settlements(receipts, journal, cash_debt, facility, identity, begin, end):
                 not (set(declined) & set(posted)),
                 "declined obligation was posted",
             )
-            ending_cash, ending_debt = cash_debt[index + len(posted)]
+            ending = balances[index + len(posted)]
+            ending_cash, ending_debt = ending["cash"], -ending["debt"]
             _need(distressed or ending_cash >= floor, "settled batch fails its cash floor")
             expected = {
                 "type": "PAYMENT",
@@ -316,7 +329,7 @@ def _audit_period(group, identity, opening, begin, end, seen, action_ids):
     debits, credits, flow = Counter(), Counter(), Counter()
     amounts = Counter()
     current = initial.copy()
-    balances = [(current["cash"], -current["debt"])]
+    balances = [current.copy()]
     open_shares = _num(opening["outstanding_shares"], 1, 10**12)
     outstanding = open_shares
     days = (end.date() - begin.date()).days
@@ -355,7 +368,7 @@ def _audit_period(group, identity, opening, begin, end, seen, action_ids):
         for account in (row["debit"], row["credit"]):
             current[account] = initial[account] + debits[account] - credits[account]
         _balance_signs(current)
-        balances.append((current["cash"], -current["debt"]))
+        balances.append(current.copy())
     _need(not shares, "unmatched share action")
     share_days += (end.date() - last_share_day).days * outstanding
     facility, distressed = _settlements(
