@@ -1,4 +1,4 @@
-"""Direct Gaussian factors, daily price state and bounded F0 continuation."""
+"""Direct factors, daily price state and bounded market continuation."""
 
 import math
 from dataclasses import dataclass
@@ -7,7 +7,8 @@ import numpy as np
 
 from .._contracts import canonical_json, digest, fields, integer, strict_json
 from ..rng import SemanticStream
-from .spec import BASE_VOLUME, CALCULATION, VOLUME_LIMIT, MarketConfig, MarketError, number
+from .advanced import T_DEGREES, AdvancedBlock, AdvancedState, bounded_standard_uniform
+from .spec import BASE_VOLUME, VOLUME_LIMIT, MarketConfig, MarketError, number
 
 MAX_BLOCK = 256
 MARKET_STREAM = ("market", "market:F0", "innovation")
@@ -93,6 +94,7 @@ class MarketBlock:
     sector_factors: np.ndarray  # sorted sector ID x session
     issuer_residuals: np.ndarray  # listing order, one listing per modeled issuer
     bars: tuple[BarStep, ...]  # session order, empty for return-only mode
+    advanced: AdvancedBlock | None = None
 
 
 class MarketEngine:
@@ -135,6 +137,13 @@ class MarketEngine:
             self._add(("sector", sector, "innovation"))
         for row in self.listings:
             self._add(("issuer", row.issuer_id, "innovation"))
+        self._advanced = None
+        if config.advanced is not None:
+            keys = tuple(self._streams)
+            scales = [config.parameters.sigma_market]
+            scales += [config.parameters.sigma_sector] * len(self.sectors)
+            scales += self._specific_scale.tolist()
+            self._advanced = AdvancedState(self, keys, scales)
         if config.mode == "bars":
             self._initialize_bars()
 
@@ -170,7 +179,10 @@ class MarketEngine:
         return max(0, self.config.stop_index - self._next)
 
     def _draw(self, key, method, count):
-        return getattr(self._streams[key].generator, method)(count)
+        generator = self._streams[key].generator
+        if method == "standard_t":
+            return generator.standard_t(T_DEGREES, size=count)
+        return getattr(generator, method)(count)
 
     def _factor_block(self, count):
         p = self.config.parameters
@@ -203,20 +215,21 @@ class MarketEngine:
             _finite(values, name)
         return market, sector, residual, total
 
-    def _bars(self, total, count):
+    def _bars(self, total, count, ranges=None):
         draws = []
-        for purpose, method in zip(
-            OBSERVATION_PURPOSES,
-            ("standard_normal", "random", "random", "standard_normal"),
-            strict=True,
-        ):
+        for purpose in OBSERVATION_PURPOSES:
+            normal_purpose = purpose in {"gap", "volume"}
+            method = "standard_normal" if normal_purpose and ranges is None else "random"
+            values = np.stack(
+                [
+                    self._draw(("listing", row.entity_id, purpose), method, count)
+                    for row in self.listings
+                ]
+            )
             draws.append(
-                np.stack(
-                    [
-                        self._draw(("listing", row.entity_id, purpose), method, count)
-                        for row in self.listings
-                    ]
-                )
+                bounded_standard_uniform(values)
+                if normal_purpose and ranges is not None
+                else values
             )
         steps = []
         for offset in range(count):
@@ -226,7 +239,7 @@ class MarketEngine:
                     self._log,
                     total[:, offset],
                     *(values[:, offset] for values in draws),
-                    self.sigma_ref,
+                    self.sigma_ref if ranges is None else ranges[:, offset],
                 )
             except MarketError as exc:
                 raise MarketError(f"Session index {self._next + offset}: {exc}") from exc
@@ -244,13 +257,26 @@ class MarketEngine:
             raise MarketError("Block size exceeds the range of available F0 transitions")
         indices = range(self._next, self._next + count)
         try:
-            market, sector, residual, total = self._factor_block(count)
-            bars = self._bars(total, count) if self.config.mode == "bars" else ()
+            truth = None
+            if self._advanced is None:
+                market, sector, residual, total = self._factor_block(count)
+            else:
+                market, sector, residual, truth = self._advanced.block(self, count)
+                with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+                    total = (
+                        self.drift[:, None]
+                        + self.beta_market[:, None] * market
+                        + self.beta_sector[:, None] * sector[self._listing_sector]
+                        + residual
+                    )
+                _finite(total, "advanced total return")
+            ranges = None if truth is None else truth.range_volatility
+            bars = self._bars(total, count, ranges) if self.config.mode == "bars" else ()
         except MarketError:
             self._failed = True
             raise
         self._next += count
-        return MarketBlock(indices, total, market, sector, residual, bars)
+        return MarketBlock(indices, total, market, sector, residual, bars, truth)
 
     def blocks(self, chunk_size=32):
         integer(chunk_size, "F0 chunk size", 1, MAX_BLOCK)
@@ -270,19 +296,23 @@ class MarketEngine:
             streams[key.key_sha256] = strict_json(stream.checkpoint(cursor=self._cursor(name)))
         payload = {
             "schema_version": 1,
-            "calculation": CALCULATION,
+            "calculation": self.config.calculation,
             "config_sha256": self.config.config_sha256,
             "next_index": self._next,
             "streams": streams,
             "close": None if self._close is None else self._close.tolist(),
             "log_close": None if self._log is None else self._log.tolist(),
         }
+        if self._advanced is not None:
+            payload["schema_version"] = 2
+            payload["advanced"] = self._advanced.checkpoint()
         return canonical_json(payload | {"integrity_sha256": digest(canonical_json(payload))})
 
     @classmethod
     def restore(cls, config, checkpoint):
         """Resume the same run, validating the full stream population and price cursor."""
         try:
+            schema = 1 if config.advanced is None else 2
             data = fields(
                 strict_json(checkpoint),
                 {
@@ -294,12 +324,16 @@ class MarketEngine:
                     "close",
                     "log_close",
                     "integrity_sha256",
-                },
+                }
+                | ({"advanced"} if schema == 2 else set()),
             )
             if data.pop("integrity_sha256") != digest(canonical_json(data)):
                 raise MarketError("F0 checkpoint integrity mismatch")
-            integer(data["schema_version"], "schema_version", 1, 1)
-            if data["calculation"] != CALCULATION or data["config_sha256"] != config.config_sha256:
+            integer(data["schema_version"], "schema_version", schema, schema)
+            if (
+                data["calculation"] != config.calculation
+                or data["config_sha256"] != config.config_sha256
+            ):
                 raise MarketError("F0 checkpoint configuration mismatch")
             engine = cls(config)
             engine._next = integer(
@@ -325,6 +359,9 @@ class MarketEngine:
                     raise MarketError("F0 checkpoint altered the initial quote state")
             elif data["close"] is not None or data["log_close"] is not None:
                 raise MarketError("Return-only checkpoints cannot carry price state")
+            if engine._advanced is not None:
+                transitions = engine._next - config.initial_index - 1
+                engine._advanced.restore(data["advanced"], transitions)
             keys = {name: config.experiment.random_key(*name) for name in engine._streams}
             streams = fields(data["streams"], {key.key_sha256 for key in keys.values()})
             for name, key in keys.items():
