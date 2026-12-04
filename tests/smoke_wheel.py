@@ -78,6 +78,9 @@ def main():
         info_probe = run(sys.executable, str(here / "information_wheel_probe.py"))
         assert "INFORMATION_WHEEL_SMOKE" in info_probe
         print(info_probe.strip())
+        earnings_probe = run(sys.executable, str(here / "earnings_wheel_probe.py"))
+        assert "EARNINGS_WHEEL_SMOKE" in earnings_probe
+        print(earnings_probe.strip())
     print("Installed wheel smoke passed with a network guard and core-only environment")
 
 
