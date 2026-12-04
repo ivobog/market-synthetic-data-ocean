@@ -111,8 +111,12 @@ def detail(snapshot):
         for i, row in enumerate(data["rows"])
         if i < 11 or row.get("symbol") in {"SYN000071", "SYN000567"}
     ]
+    consumption = {"stock": bindings(snapshot.stock)}
+    if snapshot.etf is not None:
+        consumption["etf"] = bindings(snapshot.etf)
     status = Counter(row.get("setup") for row in data["rows"])
     return data | {
+        "normalized_bindings": consumption,
         "setups": dict(status),
         "traces": {row["id"]: snapshot.explain(row["id"]) for row in sample},
     }
