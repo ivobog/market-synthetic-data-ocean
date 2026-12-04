@@ -14,10 +14,10 @@ from sdo.compatibility.research import PROJECTION, ResearchView, open_research
 from sdo.isolation import IsolationUnavailable
 from sdo.lab import outcomes
 from sdo.lab.contracts import read, receipt_from, register_dataset, register_protocol
-from sdo.lab.methods import describe, score
+from sdo.lab.methods import describe, score, score_worker
 from sdo.lab.outcomes import Outcomes, evaluate_world, paired_worlds
 from sdo.lab.runner import execute
-from sdo.predictions import _worker, score_integrated
+from sdo.predictions import _rank_integrated, _research_eligible, _worker, score_integrated
 
 DAYS = ("2021-05-06", "2021-05-07", "2021-05-10", "2021-05-11")
 RULES = declaration()["evaluation"]
@@ -193,6 +193,19 @@ def test_baseline_reuse_and_independent_ties(lab):
     )
     methods = read(protocol, "protocol")[0]["methods"]
     opaque = "1" * 32
+    for method in methods:
+        method_arg = canonical_json({k: method[k] for k in ("id", "parameters")}).decode("utf-8")
+        wire = score_worker(
+            projection["root"],
+            opaque,
+            method_arg,
+            receipt.projection_sha256,
+            rank_integrated=_rank_integrated,
+            research_eligible=_research_eligible,
+        )
+        assert wire["rows"] == score(view, method, opaque)
+        assert wire["method_sha256"] == method["sha256"]
+        assert wire["cutoff"] == receipt.cutoff
     for method in methods[:2]:
         baseline = score_integrated(view, opaque, method["id"])["predictions"]
         assert score(view, method, opaque) == [

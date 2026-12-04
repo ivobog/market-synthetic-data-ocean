@@ -127,7 +127,7 @@ def score(view, method, token):
 def score_worker(root, token, request_json, expected, *, rank_integrated, research_eligible):
     """Use the fixed ranking callables loaded before the worker's filesystem restriction."""
     opaque(token)
-    method = describe(strict_json(request_json))
+    method = describe(strict_json(request_json.encode("utf-8")))
     method_id = method["id"]
     native = "observed-close" if method_id == "independent-random" else method_id
     need(native in METHOD_INPUTS, "Method cannot run in this qualified worker")
