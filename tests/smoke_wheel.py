@@ -73,6 +73,7 @@ def main():
         print(core_probe.strip())
         finance_probe = run(sys.executable, str(here / "finance_wheel_probe.py"))
         assert "FINANCE_WHEEL_SMOKE" in finance_probe
+        assert "COMPANY_FINANCE_WHEEL_SMOKE" in finance_probe
         print(finance_probe.strip())
     print("Installed wheel smoke passed with a network guard and core-only environment")
 
