@@ -206,7 +206,9 @@ def provision_b(plan, root, projection, outcomes, revision, lock):
                 (interval["start"], interval["end"]),
             )
             market_config = source.config.canonical_bytes()
-            panels, coverage = prepare_earnings(source, info, projection, range(30), revision, lock)
+            panels, coverage = prepare_earnings(
+                source, info, projection, range(source.config.stop_index), revision, lock
+            )
             labels = evaluator_earnings(source, info, outcomes, revision, lock)
             write(root / "earnings-coverage.json", coverage)
             times.append({"shared_preparation_s": perf_counter() - start})

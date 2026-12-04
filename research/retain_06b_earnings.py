@@ -31,6 +31,7 @@ def main():
     parser.add_argument("standard", type=Path)
     parser.add_argument("reversal", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--release-window", action="store_true")
     args = parser.parse_args()
     standard, root = args.standard.resolve(), args.output.resolve()
     root.mkdir()
@@ -62,6 +63,22 @@ def main():
     identity = RunManifest.from_bytes((information / "run_manifest.json").read_bytes()).identity
     history = admit_history(information, expected_identity=identity)
     config = MarketConfig.from_json(canonical_json(context["market"]))
+    mechanisms = (Mechanism.RISK, Mechanism.ATTENTION, Mechanism.REVISION)
+    if args.release_window:
+        amended = context["market"]
+        experiment = amended["experiment"]
+        experiment["calendar"]["origin"] = "2023-11-03"
+        experiment["warmup"]["sessions"] = 1
+        calendar = MarketConfig.from_json(canonical_json(amended)).calendar()
+        experiment["horizon"] = next(
+            index for index in range(1, 65) if calendar.at(index).date.isoformat() > "2024-01-05"
+        )
+        config = MarketConfig.from_json(canonical_json(amended))
+        report["markets"] = {}
+        report["retention"] = "Frozen November 3 release-calendar amendment; shared 04D history"
+        report["release_window"] = ["2023-11-03", "2024-01-05"]
+        plan.write_bytes(canonical_json(report) + b"\n")
+        mechanisms = (Mechanism.EFFICIENT, Mechanism.PEAD, Mechanism.REVERSAL, *mechanisms)
     shares = {
         row["listing_id"]: ShareCount(
             row["shares"], time_from_record(row["known_at"]), row["source_id"]
@@ -72,7 +89,7 @@ def main():
     lock = digest(Path("uv.lock").read_bytes())
     catalogue = Catalogue.load(Path("contracts"))
     start = perf_counter()
-    for mechanism in (Mechanism.RISK, Mechanism.ATTENTION, Mechanism.REVISION):
+    for mechanism in mechanisms:
         if perf_counter() - start >= 720 or shutil.disk_usage(root).free < 4 * 2**30:
             break
         output = root / mechanism.value
