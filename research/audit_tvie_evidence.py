@@ -42,7 +42,7 @@ def paired(root, catalogue):
             ):
                 if issuer != other or any(a[key] != b[key] for key in SHARED):
                     raise ValueError("Paired economics, clocks or financial vintage diverged")
-                for key in TREATED | {"close", "sma50", "rsi", "adx", "atr"}:
+                for key in TREATED | {"close", "sma50", "rsi", "adx", "atrp"}:
                     if a[key][0] != b[key][0]:
                         changed[key] += 1
                 ev_a, ev_b = a["enterprise_value"][0], b["enterprise_value"][0]
