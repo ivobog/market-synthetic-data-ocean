@@ -40,6 +40,8 @@ jobs:
         run: >-
           uv run --locked pytest -q -s tests/test_integrated_qualification.py
           tests/test_blinded_admission.py -k "chain_receipt or actual_integrated_isolation or future_only"
+      - name: Report prepared research isolation
+        run: uv run --locked pytest -q -s tests/test_research_access.py -k actual_research_isolation
       - name: Build sdist and wheel
         run: uv build
       - name: Smoke test the built wheel

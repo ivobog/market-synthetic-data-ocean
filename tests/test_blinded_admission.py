@@ -11,9 +11,16 @@ from compatibility_case import RELEASED, ROOT, generate_fixture
 from sdo._contracts import canonical_json, digest, strict_json
 from sdo.artifacts import ArtifactError
 from sdo.compatibility.blinded import MANIFEST, QualifiedCompatibility, handoff, verify_view
+from sdo.compatibility.research import open_research, prepare_research
 from sdo.identity import new_invocation_id
 from sdo.isolation import IsolationUnavailable
-from sdo.predictions import PREDICTIONS, _worker, freeze_integrated, verify_integrated_predictions
+from sdo.predictions import (
+    PREDICTIONS,
+    _worker,
+    freeze_integrated,
+    score_integrated,
+    verify_integrated_predictions,
+)
 from sdo.public_data import seal_manifest
 
 CONTRACTS = ROOT / "contracts"
@@ -77,6 +84,20 @@ def test_future_only_mutation_preserves_earlier_admission_and_frozen_predictions
     protocol, rows = verify_integrated_predictions(a, first)
     assert rows and protocol["dataset_sha256"] == manifest["manifest_sha256"]
     assert protocol["cutoff"] == CUTOFF
+    prepared = [
+        prepare_research(root, children[i], ["reported-revenue"], revision=REVISION, lock=LOCK)
+        for i, root in enumerate((first, second), 2)
+    ]
+    assert prepared[0][1] == prepared[1][1]
+    past_predictions = [
+        score_integrated(
+            open_research(root, receipt, revision=REVISION, lock=LOCK, cutoff=CUTOFF),
+            experiment,
+            "reported-revenue",
+        )["predictions"]
+        for root, receipt in prepared
+    ]
+    assert past_predictions[0] == past_predictions[1] == rows
     print(
         "SDO05A_FUTURE_PAIR "
         + canonical_json(

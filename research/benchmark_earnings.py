@@ -30,18 +30,21 @@ from sdo.qualification import check_portfolios, check_technical
 from sdo.technical import Catalogue
 
 
-def workload(root):
+def workload(
+    root, *, issuers=625, sessions=30, warmup=274, quarters=12, paired=True, validate=True
+):
     start = perf_counter()
     revision, tree = subprocess.check_output(
         ["git", "rev-parse", "HEAD", "HEAD^{tree}"], text=True
     ).splitlines()
     lock = sha256(Path("uv.lock").read_bytes()).hexdigest()
     root.mkdir(exist_ok=True, parents=True)
-    for part in ("finance", "information", "efficient", "pead"):
+    modes = (Mechanism.EFFICIENT, Mechanism.PEAD) if paired else (Mechanism.EFFICIENT,)
+    for part in ("finance", "information", *(mode.value for mode in modes)):
         (root / part).mkdir()
     seed = 503804
     config = market_request(
-        625, 30, 274, seed, "world:SYNEARNBENCH", mode="bars", origin="2023-11-22"
+        issuers, sessions, warmup, seed, "world:SYNEARNBENCH", mode="bars", origin="2023-11-22"
     )
     calendar = SessionCalendar(
         CalendarSpec(
@@ -54,7 +57,7 @@ def workload(root):
     request = HistoryRequest(
         source_model,
         tuple(CompanyInput(listing.issuer_id, listing.sector_id) for listing in config.listings),
-        12,
+        quarters,
     )
     times = {}
     stamp = perf_counter()
@@ -99,7 +102,7 @@ def workload(root):
     catalogue = Catalogue.load(Path("contracts"))
 
     products = {}
-    for mode in (Mechanism.EFFICIENT, Mechanism.PEAD):
+    for mode in modes:
         stamp = perf_counter()
         plan = ResponsePlan(config, history_admitted, ResponsePolicy(seed + 3, mode))
         phases = {"response_planning_s": perf_counter() - stamp}
@@ -126,6 +129,8 @@ def workload(root):
         if mode == Mechanism.EFFICIENT:
             row["cold_integrated_s"] = perf_counter() - start
         products[mode.value] = row
+        if not validate:
+            continue
         validation = perf_counter()
         verify_run(run, catalogue)
         oracle = audit_contributions(
@@ -146,11 +151,11 @@ def workload(root):
         "lock": lock,
         "platform": platform.platform(),
         "python": platform.python_version(),
-        "issuers": 625,
-        "observed_sessions": 30,
-        "financial_quarters": 12,
-        "warmup_calendar_sessions": 274,
-        "complete_warmup_bars": 273,
+        "issuers": issuers,
+        "observed_sessions": sessions,
+        "financial_quarters": quarters,
+        "warmup_calendar_sessions": warmup,
+        "complete_warmup_bars": warmup - 1,
         "timings": times,
         "treatments": products,
         "seeds": [seed, seed + 1, seed + 2, seed + 3],
@@ -160,7 +165,7 @@ def workload(root):
             p.stat().st_size for p in (info_path / "public").rglob("*") if p.is_file()
         ),
         "full_worker_peak_working_set_mib": peak_memory(),
-        "scope": "One cold integrated interval plus separate paired plan and market generation",
+        "scope": "Cold native integrated generation with optional shared-history paired market",
     }
 
 

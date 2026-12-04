@@ -281,9 +281,19 @@ def assemble(output, evidence_paths):
         evidence["WORKLOADS"] = proof(
             path,
             result,
-            "Retained scoped failures; final integrated G5 remains with SDO-05B",
+            "Preserved timed boundaries and scoped engineering status",
             status="FAIL",
         )
+    science = {}
+    if "science" in parsed:
+        path, result = parsed["science"]
+        for check in ("S07", "S08", "S10"):
+            if check in result:
+                entry = result[check]
+                science[check] = (
+                    entry["profiles"],
+                    proof(path, entry["result"], entry["reason"], status=entry["status"]),
+                )
     qualification_revision, qualification_tree = identity()
     for profile in PROFILE_REQUIREMENTS:
         provenance = control["candidate"] | {
@@ -305,6 +315,9 @@ def assemble(output, evidence_paths):
                 "FINANCE": "scoped operating-company ledger",
                 "EARNINGS": "causal earnings response",
             }[profile]
+        for check, (profiles, observed) in science.items():
+            if profile in profiles:
+                selected[check] = observed
         report = integrated_results(profile, provenance, selected, previous=HISTORY)
         save(output / f"profile-{profile}.json", report)
 
@@ -322,6 +335,7 @@ def main():
         "hosted",
         "pilot",
         "performance",
+        "science",
         "testing",
     ):
         p.add_argument(f"--{name}", type=Path)
@@ -339,6 +353,7 @@ def main():
                 "hosted",
                 "pilot",
                 "performance",
+                "science",
                 "testing",
             )
         },

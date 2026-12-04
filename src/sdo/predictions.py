@@ -12,6 +12,7 @@ from ._contracts import canonical_json, digest, fields, strict_json
 from .artifacts import ArtifactError, FileRecord, publish_artifact, verify_artifact
 from .calendar import CALENDAR_VERSION, FIRST_DATE, LAST_DATE, CalendarSpec, SessionCalendar
 from .compatibility.blinded import _records, _sealed_bytes, verify_view
+from .compatibility.research import METHOD_INPUTS, ResearchView, _projection
 from .core import ATTRIBUTION
 from .identity import RunIdentity
 from .isolation import IsolationUnavailable, restrict_to
@@ -280,42 +281,48 @@ def evaluate(predictions, run):
     }
 
 
-INTEGRATED_METHODS = {
-    "observed-close": "close",
-    "reported-revenue": "revenue_ttm",
-}
-
-
-def score_integrated(root, experiment, method):
-    """Smoke rank by one native input using the sealed cutoff context."""
-    from .technical.compatibility import Catalogue
-
-    if not re.fullmatch(r"[0-9a-f]{32}", experiment) or method not in INTEGRATED_METHODS:
-        raise ArtifactError("Unknown observable method or non-opaque experiment")
-    root = Path(root)
-    manifest = verify_view(root)
-    catalogue = Catalogue.load(root / "schemas")
-    binding = INTEGRATED_METHODS[method]
-    index = next(
-        i
-        for i, cell in enumerate(catalogue.mappings["stock"])
-        if cell["canonical_binding"] == binding
-    )
-    selected = f"inputs/{manifest['sessions'][-1]['date']}/stock.jsonl"
-    entry = next(FileRecord(**item) for item in manifest["files"] if item["path"] == selected)
-    eligible = []
-    for row in _records(_sealed_bytes(root, entry)):
-        value, status, _, _, _, clock, refs, _ = row["fields"][index]
+def _eligible(rows, cutoff):
+    for listing, cell in rows:
+        value, status, _, _, _, clock, refs, _ = cell
         if status == "AVAILABLE":
-            if clock is None or parse_stamp(clock) > parse_stamp(manifest["cutoff"]):
+            if clock is None or parse_stamp(clock) > cutoff:
                 raise ArtifactError("Unqualified scoring observation")
-            eligible.append((row["identity"], value, refs))
+            yield listing, value, list(refs)
+
+
+def _research_eligible(sessions):
+    if len(sessions) == 1:
+        _, evaluation, rows = sessions[0]
+        return _eligible(rows, parse_stamp(evaluation))
+    observations = [
+        {
+            listing: (price, refs)
+            for listing, price, refs in _eligible(rows, parse_stamp(evaluation))
+            if price > 0
+        }
+        for _, evaluation, rows in sessions
+    ]
+    complete = set.intersection(*(set(session) for session in observations))
+    return (
+        (
+            listing,
+            observations[-1][listing][0] / observations[0][listing][0] - 1,
+            list(dict.fromkeys(ref for session in observations for ref in session[listing][1])),
+        )
+        for listing in complete
+    )
+
+
+def _rank_integrated(manifest, experiment, method, eligible, *, projection_sha256=None):
+    binding, sessions = METHOD_INPUTS[method]
     definition = {
         "id": method,
         "version": 1,
         "field_id": binding,
         "ranking": "descending-native-value-then-listing-id",
     }
+    if sessions > 1:
+        definition.update(sessions=sessions, field_id="close_return", return_basis="simple")
     protocol = {
         "schema_version": 1,
         "experiment_id": experiment,
@@ -325,6 +332,8 @@ def score_integrated(root, experiment, method):
         "dataset_sha256": manifest["manifest_sha256"],
         "cutoff": manifest["cutoff"],
     }
+    if projection_sha256 is not None:
+        protocol["research_sha256"] = projection_sha256
     predictions = [
         {
             "experiment_id": experiment,
@@ -342,20 +351,97 @@ def score_integrated(root, experiment, method):
     return {"protocol": protocol, "predictions": predictions}
 
 
+def score_integrated(root, experiment, method):
+    """Rank native inputs by their declared method, using the original or admitted view."""
+    from .technical.compatibility import Catalogue
+
+    if not re.fullmatch(r"[0-9a-f]{32}", experiment) or method not in METHOD_INPUTS:
+        raise ArtifactError("Unknown observable method or non-opaque experiment")
+    if isinstance(root, ResearchView):
+        manifest = {
+            "dataset_id": root.dataset_id,
+            "manifest_sha256": root.receipt.source_view_sha256,
+            "cutoff": root.receipt.cutoff,
+        }
+        return _rank_integrated(
+            manifest,
+            experiment,
+            method,
+            _research_eligible(root.inputs(method)),
+            projection_sha256=root.receipt.projection_sha256,
+        )
+    binding, sessions = METHOD_INPUTS[method]
+    if sessions != 1:
+        raise ArtifactError("Historical method requires an admitted research projection")
+    root = Path(root)
+    manifest = verify_view(root)
+    catalogue = Catalogue.load(root / "schemas")
+    index = next(
+        i
+        for i, cell in enumerate(catalogue.mappings["stock"])
+        if cell["canonical_binding"] == binding
+    )
+    selected = f"inputs/{manifest['sessions'][-1]['date']}/stock.jsonl"
+    entry = next(FileRecord(**item) for item in manifest["files"] if item["path"] == selected)
+    observations = _records(_sealed_bytes(root, entry))
+    rows = ((row["identity"], row["fields"][index]) for row in observations)
+    return _rank_integrated(
+        manifest, experiment, method, _eligible(rows, parse_stamp(manifest["cutoff"]))
+    )
+
+
+def _score_projection(root, experiment, method, expected_sha256):
+    if not re.fullmatch(r"[0-9a-f]{32}", experiment) or method not in METHOD_INPUTS:
+        raise ArtifactError("Unknown observable method or non-opaque experiment")
+    data, _ = _projection(root, expected_sha256)
+    if method not in data["methods"]:
+        raise ArtifactError("Method is outside this admitted research scope")
+    binding, count = METHOD_INPUTS[method]
+    sessions = [
+        (date, evaluated, rows[binding]) for date, evaluated, rows in data["sessions"][-count:]
+    ]
+    manifest = {
+        "dataset_id": data["dataset_id"],
+        "manifest_sha256": data["source_view_sha256"],
+        "cutoff": data["cutoff"],
+    }
+    return _rank_integrated(
+        manifest,
+        experiment,
+        method,
+        _research_eligible(sessions),
+        projection_sha256=expected_sha256,
+    )
+
+
 def freeze_integrated(public, destination, *, experiment, method, revision, lock, restricted=True):
     """Seal predictions outside the scoring filesystem after matching the exact input."""
-    manifest = verify_view(public)
-    scored = (
-        _worker("integrated", public, experiment, method)
-        if restricted
-        else score_integrated(public, experiment, method)
-    )
+    if isinstance(public, ResearchView):
+        receipt = public.receipt
+        if (receipt.validator_revision, receipt.dependency_lock) != (revision, lock):
+            raise ArtifactError("Research receipt does not match this scoring revision or lock")
+        projected = receipt.projection_sha256
+        identity = (public.dataset_id, receipt.source_view_sha256, receipt.cutoff, projected)
+        scored = (
+            _worker("research", public.root, experiment, method, projected)
+            if restricted
+            else score_integrated(public, experiment, method)
+        )
+    else:
+        manifest = verify_view(public)
+        identity = (manifest["dataset_id"], manifest["manifest_sha256"], manifest["cutoff"], None)
+        scored = (
+            _worker("integrated", public, experiment, method)
+            if restricted
+            else score_integrated(public, experiment, method)
+        )
     protocol = scored["protocol"]
-    if (protocol["dataset_id"], protocol["dataset_sha256"], protocol["cutoff"]) != (
-        manifest["dataset_id"],
-        manifest["manifest_sha256"],
-        manifest["cutoff"],
-    ):
+    if (
+        protocol["dataset_id"],
+        protocol["dataset_sha256"],
+        protocol["cutoff"],
+        protocol.get("research_sha256"),
+    ) != identity:
         raise ArtifactError("Scoring view changed during isolated scoring")
     protocol["access_mode"] = (
         "linux-landlock" if restricted else "unrestricted-illustrative-fixture"
@@ -373,10 +459,11 @@ def freeze_integrated(public, destination, *, experiment, method, revision, lock
 
 def verify_integrated_predictions(directory, public):
     manifest = verify_artifact(directory)
-    if {entry.path for entry in manifest.files} != {PROTOCOL, PREDICTIONS}:
+    entries = {entry.path: entry for entry in manifest.files}
+    if entries.keys() != {PROTOCOL, PREDICTIONS}:
         raise ArtifactError("Unexpected integrated prediction files")
     root = Path(directory)
-    payload = (root / PROTOCOL).read_bytes()
+    payload = _sealed_bytes(root, entries[PROTOCOL])
     protocol = strict_json(payload)
     access = protocol.pop("access_mode", None)
     if access not in {"linux-landlock", "unrestricted-illustrative-fixture"}:
@@ -385,7 +472,7 @@ def verify_integrated_predictions(directory, public):
     if (
         manifest.identity.config_sha256 != digest(payload)
         or protocol != scored["protocol"]
-        or (root / PREDICTIONS).read_bytes()
+        or _sealed_bytes(root, entries[PREDICTIONS])
         != b"".join(canonical_line(row) for row in scored["predictions"])
     ):
         raise ArtifactError("Integrated predictions disagree with the sealed cutoff view")
@@ -402,6 +489,9 @@ def _main():
         elif mode == "integrated":
             restrict_to(root)
             sys.stdout.buffer.write(canonical_json(score_integrated(root, *args)))
+        elif mode == "research":
+            restrict_to(root)
+            sys.stdout.buffer.write(canonical_json(_score_projection(root, *args)))
         elif mode == "score":
             # Load the fixed exchange schedule before restricting access to input files.
             calendar = SessionCalendar(

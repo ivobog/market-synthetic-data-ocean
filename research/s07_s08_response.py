@@ -78,6 +78,7 @@ def make_information(
     *,
     origin=FINANCE_ORIGIN,
     include_observations=False,
+    check_resources=None,
 ):
     calendar = SessionCalendar(
         CalendarSpec(
@@ -87,6 +88,8 @@ def make_information(
     model = Economy(seeds["economics"], config.world_id, origin, capex_sd=0.005)
     info = InformationEngine(InformationModel(seeds["information"], config.world_id), calendar)
     for listing in config.listings:
+        if check_resources is not None:
+            check_resources()
         book = CompanyHistory(model, listing.issuer_id, listing.sector_id)
         book.advance(quarters)
         info.add_history(book)
@@ -186,7 +189,7 @@ class _AuditedRiskMarket(MarketEngine):
         return block
 
 
-def world(phase, index, root, revision, lock):
+def world(phase, index, root, revision, lock, *, capture=None, check_resources=None):
     started = perf_counter()
     _, n, sessions, warmup, quarters = PHASES[phase]
     seeds = {
@@ -202,7 +205,14 @@ def world(phase, index, root, revision, lock):
     config = market_request(n, sessions, warmup, seeds["market"], name)
     # Pilot warm-up starts before the first public cash figures, which is explicitly allowed.
     path, identity, _ = make_information(
-        config, root, revision, lock, quarters, seeds, origin=finance_origin
+        config,
+        root,
+        revision,
+        lock,
+        quarters,
+        seeds,
+        origin=finance_origin,
+        check_resources=check_resources,
     )
     seal_time = perf_counter()
     admission = admit_history(path, expected_identity=identity)
@@ -211,6 +221,8 @@ def world(phase, index, root, revision, lock):
     common_background, common_events = None, None
     scopes = {}
     for mode in PRIMARY:
+        if check_resources is not None:
+            check_resources()
         plan = ResponsePlan(config, admission, ResponsePolicy(seeds["response"], mode))
         engine = _AuditedRiskMarket if mode == Mechanism.RISK else MarketEngine
         market = engine(config, response=plan)
@@ -218,6 +230,8 @@ def world(phase, index, root, revision, lock):
         if common_background is not None and not np.array_equal(common_background, background):
             raise RuntimeError("Background innovations changed across treatments")
         common_background = background
+        if capture is not None:
+            capture(mode, records, returns, background)
         if mode == Mechanism.DISABLED:
             pair[mode.value] = {"raw_lag1_acf_world_median": acf(returns[:, warmup - 1 :])}
             continue
@@ -280,6 +294,8 @@ def summarize(rows, phase):
         center = fmean(values)
         margin = 0.03 if name == "f0_acf" else 0.50
         result = {"mean": center, "median": median(values), "range": [min(values), max(values)]}
+        if phase == "confirmation":
+            result["quantiles_5_95"] = np.quantile(values, [0.05, 0.95]).tolist()
         if n >= 2:
             se = stdev(values) / math.sqrt(n)
             error = t.ppf(0.95, n - 1) * se

@@ -2,6 +2,7 @@
 
 import argparse
 import math
+import sys
 from collections import defaultdict
 from pathlib import Path
 from statistics import NormalDist
@@ -205,4 +206,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["confirmation"]:
+        from confirm_s10 import main as run_confirmation
+
+        run_confirmation(sys.argv[2:])
+    else:
+        main()
