@@ -140,6 +140,7 @@ def register_protocol(root, declaration, revision, lock):
             "late",
             "forward",
         },
+        {"extra_forwards", "forward_thresholds", "scenario_positive_ids", "observable_close"},
     )
     need(
         rules["cutoff"] == "qualified-evaluation" and rules["entry"] == "next-regular-open",
@@ -148,13 +149,43 @@ def register_protocol(root, declaration, revision, lock):
     need(rules["truth"] in {"scenario", "earnings"}, "Unsupported qualified outcome source")
     need(
         rules["positive_event"]
-        == {"scenario": "positive-active", "earnings": "qualified-positive-score"}[rules["truth"]],
+        in {
+            "scenario": {"positive-active"},
+            "earnings": {"qualified-positive-score", "published-positive-eps"},
+        }[rules["truth"]],
         "Outcome predicate differs from declared contract",
     )
     integer(rules["top_k"], 1, 625)
     integer(rules["early"], 0, 20)
     integer(rules["late"], 0, 20)
     integer(rules["forward"], 1, 60)
+    horizons = rules.get("extra_forwards", [])
+    need(type(horizons) is list and len(horizons) <= 3, "Invalid forward horizons")
+    for horizon in horizons:
+        integer(horizon, 1, 60)
+    need(len(set(horizons)) == len(horizons), "Duplicate forward horizon")
+    thresholds = rules.get("forward_thresholds", [])
+    need(type(thresholds) is list and len(thresholds) <= 3, "Invalid forward thresholds")
+    for thresh in thresholds:
+        fields(thresh, {"sessions", "threshold"})
+        need(thresh["sessions"] in {rules["forward"], *horizons}, "Undeclared threshold horizon")
+        need(
+            type(thresh["threshold"]) in {int, float} and -1 <= thresh["threshold"] <= 1,
+            "Invalid executable log-return threshold",
+        )
+    if "scenario_positive_ids" in rules:
+        ids = rules["scenario_positive_ids"]
+        need(
+            rules["truth"] == "scenario" and type(ids) is list and 0 < len(ids) <= 32,
+            "Invalid positive scenario cohort",
+        )
+        for ident in ids:
+            label(ident)
+    if "observable_close" in rules:
+        need(
+            rules["truth"] == "scenario" and rules["observable_close"] is True,
+            "Invalid observable evidence timing",
+        )
     label(data["acceptance"])
     uncertainty = fields(data["uncertainty"], {"method", "confidence", "draws", "seed"})
     need(uncertainty["method"] == "paired-world-percentile", "Unsupported uncertainty method")
@@ -296,9 +327,13 @@ def register_dataset(root, declaration, revision, lock):
             verdict in {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "INCONCLUSIVE", "NOT_APPLICABLE"},
             "Invalid scoped qualification verdict",
         )
-    truth = fields(data["outcomes"], {"root", "manifest_sha256"})
+    truth = fields(data["outcomes"], {"root", "manifest_sha256"}, {"information"})
     need(Path(truth["root"]).is_absolute(), "Expected a private absolute outcome path")
     key(truth["manifest_sha256"])
+    if "information" in truth:
+        info = fields(truth["information"], {"root", "manifest_sha256"})
+        need(Path(info["root"]).is_absolute(), "Expected an absolute published information path")
+        key(info["manifest_sha256"])
     entries = data["projections"]
     need(type(entries) is list and 1 <= len(entries) <= 250, "Projection count outside scope")
     cutoffs, intervals, observable = [], [], {}
@@ -314,7 +349,9 @@ def register_dataset(root, declaration, revision, lock):
         cutoffs.append(receipt.cutoff)
         intervals.append(receipt.interval)
         for method in receipt.methods:
-            declared = describe({"id": method, "parameters": {}})
+            declared = describe(
+                {"id": method, "parameters": {"seed": 0} if method == "a-random" else {}}
+            )
             observable[method] = {
                 field: declared[field] for field in ("field", "unit", "basis", "sessions")
             }

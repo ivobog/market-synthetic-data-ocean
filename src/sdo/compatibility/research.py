@@ -9,6 +9,7 @@ from .._contracts import canonical_json, digest, fields, strict_json
 from ..artifacts import ArtifactError, publish_artifact, verify_artifact
 from ..calendar import CALENDAR_VERSION, CalendarSpec, SessionCalendar
 from ..identity import RunIdentity
+from ..lab.studies import STUDY_METHODS
 from .blinded import _sealed_bytes, verify_view
 
 PROJECTION = "research_inputs.json"
@@ -18,6 +19,7 @@ METHOD_INPUTS = MappingProxyType(
         "observed-close": ("close", 1),
         "reported-revenue": ("revenue_ttm", 1),
         "close-return-30": ("close", 30),
+        **{method: (fields[0], 1) for method, fields in STUDY_METHODS.items()},
     }
 )
 
@@ -66,6 +68,8 @@ def prepare_research(view, destination, methods, *, revision, lock, expected_vie
     methods = tuple(sorted(set(methods)))
     if not methods or any(method not in METHOD_INPUTS for method in methods):
         raise ArtifactError("Unknown or empty research scope")
+    if any(method in STUDY_METHODS for method in methods):
+        raise ArtifactError("Study methods require qualified native panel preparation")
     bindings = sorted({METHOD_INPUTS[method][0] for method in methods})
     window = max(METHOD_INPUTS[method][1] for method in methods)
     sessions = {}
@@ -100,25 +104,32 @@ def prepare_research(view, destination, methods, *, revision, lock, expected_vie
         ):
             raise ArtifactError("Historical window has a missing regular session")
 
+    return _publish_research(
+        destination, manifest, methods, list(sessions.values()), revision, lock
+    )
+
+
+def _publish_research(destination, manifest, methods, sessions, revision, lock):
+    methods = tuple(methods)
     payload = canonical_json(
         {
             "representation": REPRESENTATION,
-            "source_view_sha256": view_sha,
+            "source_view_sha256": manifest["manifest_sha256"],
             "dataset_id": manifest["dataset_id"],
             "cutoff": manifest["cutoff"],
             "methods": methods,
-            "sessions": list(sessions.values()),
+            "sessions": sessions,
         }
     )
     compiled = digest(payload)
     receipt = ResearchReceipt(
         compiled,
-        view_sha,
+        manifest["manifest_sha256"],
         tuple((row["path"], row["size"], row["sha256"]) for row in manifest["files"]),
         revision,
         lock,
         manifest["cutoff"],
-        (next(iter(sessions)), next(reversed(sessions))),
+        (sessions[0][0], sessions[-1][0]),
         methods,
     )
     return publish_artifact(

@@ -11,6 +11,7 @@ from ..predictions import _worker
 from ..rng import runtime_provenance
 from .contracts import child, integer, key, need, read, receipt_from, save
 from .methods import execution_sources, required_inputs, score
+from .studies import A
 
 
 def _same(root, kind, body, revision, lock):
@@ -231,12 +232,19 @@ def execute(root, protocol_id, dataset_ids, revision, lock, *, illustrative=Fals
             )
             active["cutoffs"][receipt.cutoff] = population
             close_method = next(
-                (item for item in sorted(needed) if item != "reported-revenue"), None
+                (item for item in sorted(needed) if item in {"observed-close", "close-return-30"}),
+                None,
             )
             if close_method:
                 active["known_closes"][receipt.cutoff[:10]] = {
                     listing: cell[0]
                     for listing, cell in view.inputs(close_method)[-1][2]
+                    if cell[1] == "AVAILABLE"
+                }
+            elif A[0] in needed:
+                active["known_closes"][receipt.cutoff[:10]] = {
+                    listing: cell[0][2][0][0]
+                    for listing, cell in view.inputs(A[0])[-1][2]
                     if cell[1] == "AVAILABLE"
                 }
             for method in protocol["methods"]:

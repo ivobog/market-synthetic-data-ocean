@@ -34,6 +34,8 @@ jobs:
           -k "actual_lab_isolation or resume_and_freeze"
       - name: Run focused tests
         run: uv run --locked pytest
+      - name: Report development projection isolation
+        run: uv run --locked pytest -q -s tests/test_development_studies.py -k development_isolation
       - name: Report the actual public-only isolation probe
         run: uv run --locked pytest -s -q tests/test_scenario_core.py -k actual_isolated_process
       - name: Report the published information isolation probe

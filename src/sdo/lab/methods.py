@@ -8,6 +8,7 @@ from ..finance.model import BASIS as ACCOUNTING_BASIS
 from ..market.spec import PRICE_BASIS
 from ..technical.inputs import parse_stamp
 from .contracts import integer, need, opaque
+from .studies import STUDY_METHODS, study_scores
 
 KNOWN = {
     "observed-close": ("close", "USD/share", 1),
@@ -15,6 +16,7 @@ KNOWN = {
     "close-return-30": ("close", "USD/share", 30),
     "independent-random": ("close", "USD/share", 1),
     "tvie-frozen": ("tvie_113_20", "mixed", 1),
+    **{method: (field, unit, 1) for method, (field, unit, _) in STUDY_METHODS.items()},
 }
 TVIE_REVISION = "6b4bc94efd52fdb97d48d7337dbfa526272537aa"
 
@@ -25,6 +27,8 @@ def execution_sources():
         "method_dispatch": here,
         "rankings": here.parents[1] / "predictions.py",
         "prepared_projection": here.parents[1] / "compatibility" / "research.py",
+        "study_methods": here.with_name("studies.py"),
+        "study_admission": here.with_name("study_admission.py"),
     }
     return {
         role: digest(path.read_text(encoding="utf-8").encode()) for role, path in sources.items()
@@ -39,7 +43,7 @@ def describe(request):
         "Method is outside the installed observable allowlist",
     )
     field, unit, lookback = KNOWN[method]
-    if method == "independent-random":
+    if method in {"independent-random", "a-random"}:
         fields(parameters, {"seed"})
         integer(parameters["seed"], 0, 2**128 - 1)
     else:
@@ -51,7 +55,11 @@ def describe(request):
         "field": field,
         "unit": unit,
         "sessions": lookback,
-        "basis": {"close": PRICE_BASIS, "revenue_ttm": ACCOUNTING_BASIS}.get(field),
+        "basis": (
+            STUDY_METHODS[method][2]
+            if method in STUDY_METHODS
+            else {"close": PRICE_BASIS, "revenue_ttm": ACCOUNTING_BASIS}.get(field)
+        ),
         "cutoff": "qualified-evaluation",
         "tie": "ascending-listing-id",
         "baseline_revision": TVIE_REVISION if method == "tvie-frozen" else None,
@@ -117,10 +125,26 @@ def _ranking(scored, method, cutoff):
 
 
 def score(view, method, token):
-    from ..predictions import score_integrated
+    from ..predictions import _rank_integrated, score_integrated
 
     opaque(token)
     native = compatible_scope(view, method)
+    if native in STUDY_METHODS:
+        return _ranking(
+            _rank_integrated(
+                {
+                    "dataset_id": view.dataset_id,
+                    "cutoff": view.receipt.cutoff,
+                    "manifest_sha256": view.receipt.source_view_sha256,
+                },
+                token,
+                native,
+                study_scores(view.inputs(native)[-1][2], method, view.receipt.cutoff),
+                projection_sha256=view.receipt.projection_sha256,
+            ),
+            method,
+            view.receipt.cutoff,
+        )
     return _ranking(score_integrated(view, token, native), method, view.receipt.cutoff)
 
 
@@ -146,7 +170,13 @@ def score_worker(root, token, request_json, expected, *, rank_integrated, resear
     }
     rows = _ranking(
         rank_integrated(
-            bound, token, native, research_eligible(sessions), projection_sha256=expected
+            bound,
+            token,
+            native,
+            study_scores(sessions[-1][2], method, data["cutoff"])
+            if native in STUDY_METHODS
+            else research_eligible(sessions),
+            projection_sha256=expected,
         ),
         method,
         data["cutoff"],
