@@ -4,6 +4,7 @@ import math
 import os
 import shutil
 from collections import Counter
+from dataclasses import asdict
 from datetime import UTC, datetime
 from itertools import groupby
 from pathlib import Path
@@ -35,6 +36,8 @@ from .technical.inputs import FUND_BASIS, PRICE_BASIS, RETURN_BASIS, parse_stamp
 CONTEXT = "truth/run_context.json"
 INTERVENTIONS = "truth/interventions.jsonl"
 ATTRIBUTION = "truth/attribution.jsonl"
+EARNINGS = "truth/earnings_contributions.jsonl"
+EARNINGS_EVENTS = "truth/earnings_events.jsonl"
 SCOPES = {"latest", "observed", "full"}
 
 
@@ -230,6 +233,7 @@ def generate(
     catalogue,
     *,
     scenario=None,
+    response=None,
     shares=None,
     revision,
     lock,
@@ -254,7 +258,9 @@ def generate(
 
     scenario = Scenario() if scenario is None else scenario
     shares = {} if shares is None else shares
-    engine = MarketEngine(config, scenario=None if not scenario.assignments else scenario)
+    engine = MarketEngine(
+        config, scenario=None if not scenario.assignments else scenario, response=response
+    )
     window = config.experiment.export_window
     start = max(0, engine.next_index, window.start if window else 0)
     stop = window.stop if window else config.stop_index
@@ -282,6 +288,8 @@ def generate(
         "checkpoint_at": checkpoint_at,
         "calendar": engine.calendar.provenance,
     }
+    if engine.response is not None:
+        context["earnings_response"] = engine.response.provenance()
     identity = RunIdentity(digest(canonical_json(context)), revision, lock)
     execution_start = now()
     checkpoint_digest = None
@@ -310,6 +318,21 @@ def generate(
                 if checkpoint_at is not None and engine.next_index < checkpoint_at:
                     count = min(count, checkpoint_at - engine.next_index)
                 block = timed("market_s", engine.advance, count)
+                if engine.response is not None:
+                    for day in block.earnings:
+                        for contribution in day:
+                            payload = asdict(contribution) | {
+                                "method": context["earnings_response"]["method"],
+                                "mechanism": context["earnings_response"]["mechanism"],
+                                "world_id": config.world_id,
+                            }
+                            timed(
+                                "earnings_serialization_s",
+                                pub.append,
+                                EARNINGS,
+                                canonical_line(payload),
+                            )
+                            private_counts[EARNINGS] += 1
                 native = block_records(
                     engine, block, private_factors=True, truth_indices=chosen, unfiltered=True
                 )
@@ -378,11 +401,16 @@ def generate(
                         config,
                         checkpoint,
                         scenario=None if not scenario.assignments else scenario,
+                        response=response,
                     )
         except (ArithmeticError, ValueError) as exc:
             pub.write("truth/failure.json", canonical_json({"status": "FAIL", "reason": str(exc)}))
             raise
         trace.finish()
+        if engine.response is not None:
+            for row in engine.response.receipts(config.initial_index + 1, config.stop_index):
+                timed("earnings_serialization_s", pub.append, EARNINGS_EVENTS, canonical_line(row))
+                private_counts[EARNINGS_EVENTS] += 1
         private_counts[ATTRIBUTION] = trace.rows
         private_counts[INTERVENTIONS] = len(engine.schedules)
         first_public = (

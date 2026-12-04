@@ -44,8 +44,10 @@ def daily_bar(
     sigma_ref,
     *,
     background_returns=None,
+    earnings_opening=None,
+    earnings_volume=None,
 ):
-    """Apply bar equations, with scheduled scenario contributions allocated intraday."""
+    """Keep scenario effects intraday and allow qualified pre-open price contributions."""
     gap_returns = returns if background_returns is None else background_returns
     for values, name in (
         (previous_close, "prior close"),
@@ -60,12 +62,20 @@ def daily_bar(
         _finite(values, name)
     if background_returns is not None:
         _finite(background_returns, "background return")
+    if earnings_opening is not None:
+        _finite(earnings_opening, "pre-open earnings return")
+    if earnings_volume is not None and not np.all(
+        np.isfinite(earnings_volume) & (earnings_volume >= 1) & (earnings_volume <= 10)
+    ):
+        raise MarketError("Earnings volume multiplier outside [1, 10]")
     if np.any(previous_close <= 0) or np.any(sigma_ref < 0):
         raise MarketError("Invalid prior close or range volatility")
     if np.any((upper < 0) | (upper > 1) | (lower < 0) | (lower > 1)):
         raise MarketError("Range innovations must be in [0, 1]")
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
         overnight = 0.25 * gap_returns + 0.002 * gap_draw
+        if earnings_opening is not None:
+            np.add(overnight, earnings_opening, out=overnight, where=earnings_opening != 0)
         intraday = returns - overnight
         log_close = previous_log + returns
         opened = previous_close * np.exp(overnight)
@@ -74,6 +84,8 @@ def daily_bar(
         high = np.maximum(opened, closed) * np.exp(0.25 * sigma_ref * upper)
         low = np.minimum(opened, closed) * np.exp(-0.25 * sigma_ref * lower)
         raw_volume = BASE_VOLUME * np.exp(0.30 * volume_draw) * (1 + 15 * np.abs(returns))
+        if earnings_volume is not None:
+            np.multiply(raw_volume, earnings_volume, out=raw_volume, where=earnings_volume != 1)
         volume = np.rint(raw_volume)
     for prices in (opened, closed, close_from_return, high, low):
         if not np.all(np.isfinite(prices) & (prices > 0)):
@@ -108,12 +120,13 @@ class MarketBlock:
     bars: tuple[BarStep, ...]  # session order, empty for return-only mode
     advanced: AdvancedBlock | None = None
     background_returns: np.ndarray | None = None
+    earnings: tuple = ()
 
 
 class MarketEngine:
     """Sequential state. Advance a complete block before reading its checkpoint."""
 
-    def __init__(self, config: MarketConfig, *, scenario=None):
+    def __init__(self, config: MarketConfig, *, scenario=None, response=None):
         if type(config) is not MarketConfig:
             raise MarketError("Expected a validated MarketConfig")
         self.config = config
@@ -125,6 +138,13 @@ class MarketEngine:
                 raise MarketError("Expected a validated Scenario")
         self.scenario_identity = None if scenario is None else scenario.identity
         self.schedules = () if scenario is None else scenario.resolve(config, self.calendar)
+        if response is not None:
+            from ..earnings.plan import ResponsePlan
+
+            if type(response) is not ResponsePlan:
+                raise MarketError("Expected a qualified earnings response plan")
+            response.validate_for(config)
+        self.response = response if response is not None and response.enabled else None
         self.listings = config.listings
         self.sectors = tuple(sorted({listing.sector_id for listing in self.listings}))
         overrides = dict(config.parameters.issuer_overrides)
@@ -235,7 +255,7 @@ class MarketEngine:
             _finite(values, name)
         return market, sector, residual, total
 
-    def _bars(self, total, count, ranges=None, background=None):
+    def _bars(self, total, count, ranges=None, background=None, earnings=None):
         draws = []
         for purpose in OBSERVATION_PURPOSES:
             normal_purpose = purpose in {"gap", "volume"}
@@ -261,6 +281,8 @@ class MarketEngine:
                     *(values[:, offset] for values in draws),
                     self.sigma_ref if ranges is None else ranges[:, offset],
                     background_returns=None if background is None else background[:, offset],
+                    earnings_opening=None if earnings is None else earnings[0][:, offset],
+                    earnings_volume=None if earnings is None else earnings[1][:, offset],
                 )
             except MarketError as exc:
                 raise MarketError(f"Session index {self._next + offset}: {exc}") from exc
@@ -291,23 +313,36 @@ class MarketEngine:
                         + residual
                     )
                 _finite(total, "advanced total return")
-            background = None
-            delta = self._scenario_delta(indices)
-            if delta is not None:
+            background, effects, attribution = None, None, ()
+            scenario_delta = self._scenario_delta(indices)
+            if scenario_delta is not None or self.response is not None:
                 background = total
-                total = background.copy()
-                with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-                    np.add(background, delta, out=total, where=delta != 0)
-                _finite(total, "combined scenario return")
+                total = total.copy()
+            if scenario_delta is not None:
+                self._add_returns(total, scenario_delta)
+            if self.response is not None:
+                change, opening, volume, attribution = self.response.block(indices)
+                self._add_returns(total, change)
+                effects = opening, volume
             ranges = None if truth is None else truth.range_volatility
             bars = (
-                self._bars(total, count, ranges, background) if self.config.mode == "bars" else ()
+                self._bars(total, count, ranges, background, effects)
+                if self.config.mode == "bars"
+                else ()
             )
         except MarketError:
             self._failed = True
             raise
         self._next += count
-        return MarketBlock(indices, total, market, sector, residual, bars, truth, background)
+        return MarketBlock(
+            indices, total, market, sector, residual, bars, truth, background, attribution
+        )
+
+    @staticmethod
+    def _add_returns(total, delta):
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            np.add(total, delta, out=total, where=delta != 0)
+        _finite(total, "combined market return")
 
     def _scenario_delta(self, indices):
         delta = None
@@ -353,13 +388,16 @@ class MarketEngine:
             payload["advanced"] = self._advanced.checkpoint()
         if self.scenario_identity is not None:
             payload["scenario_sha256"] = self.scenario_identity
+        if self.response is not None:
+            payload["earnings_sha256"] = self.response.identity
         return canonical_json(payload | {"integrity_sha256": digest(canonical_json(payload))})
 
     @classmethod
-    def restore(cls, config, checkpoint, *, scenario=None):
+    def restore(cls, config, checkpoint, *, scenario=None, response=None):
         """Resume the same run, validating the full stream population and price cursor."""
         try:
             schema = 1 if config.advanced is None else 2
+            engine = cls(config, scenario=scenario, response=response)
             data = fields(
                 strict_json(checkpoint),
                 {
@@ -374,6 +412,7 @@ class MarketEngine:
                 }
                 | ({"advanced"} if schema == 2 else set())
                 | ({"scenario_sha256"} if scenario is not None else set()),
+                {"earnings_sha256"} if engine.response is not None else set(),
             )
             if data.pop("integrity_sha256") != digest(canonical_json(data)):
                 raise MarketError("F0 checkpoint integrity mismatch")
@@ -383,9 +422,12 @@ class MarketEngine:
                 or data["config_sha256"] != config.config_sha256
             ):
                 raise MarketError("F0 checkpoint configuration mismatch")
-            engine = cls(config, scenario=scenario)
             if data.get("scenario_sha256") != engine.scenario_identity:
                 raise MarketError("F0 checkpoint scenario mismatch")
+            if data.get("earnings_sha256") != (
+                None if engine.response is None else engine.response.identity
+            ):
+                raise MarketError("Market checkpoint earnings plan mismatch")
             engine._next = integer(
                 data["next_index"], "next_index", engine._next, max(engine._next, config.stop_index)
             )
