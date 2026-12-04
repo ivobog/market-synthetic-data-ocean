@@ -139,6 +139,14 @@ def test_registry_rejects_leaky_methods_missing_observations_and_holdout(lab, mo
     assert execute(root, blocked.name, [entries[0][0].name], REVISION, LOCK)["status"] == "BLOCKED"
     assert missing["methods"][0]["basis"] == "synthetic_unadjusted_usd_v1"
     assert missing["methods"][1]["unit"] == "USD_thousands"
+    dataset = read(entries[0][0], "dataset")[0]
+    assert dataset["observation_interval"] == [DAYS[0], DAYS[-1]]
+    assert dataset["supported_observables"]["observed-close"] == {
+        "field": "close",
+        "unit": "USD/share",
+        "basis": "synthetic_unadjusted_usd_v1",
+        "sessions": 1,
+    }
 
 
 def test_resume_and_freeze_before_opening_truth(lab, monkeypatch):

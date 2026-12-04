@@ -254,6 +254,8 @@ def receipt_from(data):
 
 
 def register_dataset(root, declaration, revision, lock):
+    from .methods import describe
+
     data = fields(
         declaration,
         {
@@ -299,7 +301,7 @@ def register_dataset(root, declaration, revision, lock):
     key(truth["manifest_sha256"])
     entries = data["projections"]
     need(type(entries) is list and 1 <= len(entries) <= 250, "Projection count outside scope")
-    cutoffs = []
+    cutoffs, intervals, observable = [], [], {}
     for entry in entries:
         fields(entry, {"root", "receipt"})
         need(Path(entry["root"]).is_absolute(), "Expected an absolute projection path")
@@ -310,6 +312,19 @@ def register_dataset(root, declaration, revision, lock):
             "Incompatible projection validator or lock",
         )
         cutoffs.append(receipt.cutoff)
+        intervals.append(receipt.interval)
+        for method in receipt.methods:
+            declared = describe({"id": method, "parameters": {}})
+            observable[method] = {
+                field: declared[field] for field in ("field", "unit", "basis", "sessions")
+            }
     need(cutoffs == sorted(set(cutoffs)), "Cutoffs must be unique and ascending")
     # Registration binds the curator's exact outcome manifest digest without opening any outcome.
-    return save(child(root, "datasets"), "dataset", data, revision, lock)
+    registry = data | {
+        "observation_interval": [
+            min(interval[0] for interval in intervals),
+            max(interval[1] for interval in intervals),
+        ],
+        "supported_observables": observable,
+    }
+    return save(child(root, "datasets"), "dataset", registry, revision, lock)
