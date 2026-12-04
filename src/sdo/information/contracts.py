@@ -225,15 +225,19 @@ class PublicTape:
         }
         if common.keys() & payload.keys():
             raise InformationError("Public record cannot override its envelope")
-        self._rows[rid] = (public_at, canonical_json(common | payload))
+        self._rows[rid] = (public_at, issuer, canonical_json(common | payload))
         self._issuer.setdefault(issuer, []).append(rid)
+
+    def eligible_source(self, rid, issuer, cutoff):
+        source = self._rows.get(rid)
+        return source is not None and source[1] == issuer and source[0] <= cutoff
 
     def at(self, cutoff, issuer=None):
         utc(cutoff)
         keys = self._rows if issuer is None else self._issuer.get(issuer, ())
         return tuple(
             sorted(
-                payload for key in keys for when, payload in (self._rows[key],) if when <= cutoff
+                payload for key in keys for when, _, payload in (self._rows[key],) if when <= cutoff
             )
         )
 

@@ -200,6 +200,8 @@ class InformationEngine:
                     f"distress-notice:{issuer}:{period.id}",
                 )
                 self._add("distress", issuer, notice.available_at, period.id, notice)
+                if _clock(future.start) < notice.available_at:
+                    self._register_period(issuer, future, None, changes_by_period, overrides)
                 break
         else:
             self._register_period(issuer, future, None, changes_by_period, overrides)
@@ -387,10 +389,9 @@ class InformationEngine:
         elif row.withdrawn:
             raise InformationError("Withdrawal requires a superseded forecast")
         if not all(
-            ref in self.tape._rows and self.tape._rows[ref][0] <= row.issued_at
-            for ref in row.sources
+            self.tape.eligible_source(ref, row.issuer, row.issued_at) for ref in row.sources
         ):
-            raise InformationError("Forecast refers to information unavailable at issue")
+            raise InformationError("Ineligible forecast source at issue")
         self.tape.put("forecast", row.id, row.issuer, row.public_at, row.payload())
         state.by_forecast[row.id] = row
         state.forecasts[row.target].append(row)

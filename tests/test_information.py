@@ -356,6 +356,36 @@ def test_distress_notice_preserves_history_and_withholds_at_arrival(calendar, mo
     assert not select(subject.public_rows(AT), "report", terminal.period.id)
 
 
+def test_private_closing_distress_keeps_next_quarter_public_prefix(calendar):
+    healthy = history()
+    terminal = history()
+    last = terminal.results[-1]
+    # An explicit evaluator fixture for permitted distress at fiscal closure.
+    terminal._results[-1] = replace(
+        last, status="DISTRESSED", statement_bytes=None, distress_at=last.period.closing_time
+    )
+    available = last.period.closing_time + timedelta(days=35)
+    earlier = available - timedelta(microseconds=1)
+    a, b = engine(calendar, healthy), engine(calendar, terminal)
+    a.advance(AT)
+    b.advance(AT)
+    assert a.tape.at(earlier) == b.tape.at(earlier)
+    assert as_of(a, ISSUER, earlier) == as_of(b, ISSUER, earlier)
+    assert as_of(b, ISSUER, available)["upcoming"] is None
+    assert select(b.public_rows(available), "distress")
+    assert not select(b.public_rows(AT), "report", last.period.id)
+
+
+def test_foreign_source_rejected_by_actual_forecast_admission(calendar):
+    other = "issuer:SYN000002"
+    subject = engine(calendar, history(), history(other))
+    when = datetime(2021, 1, 23, 15, tzinfo=UTC)
+    row = replace(analyst(when, "external_1", "initial"), sources=(f"shares:{other}:opening",))
+    subject.add_forecast(row)
+    with pytest.raises(InformationError, match="forecast source"):
+        subject.advance(AT)
+
+
 def test_information_handoff_denies_truth_and_actual_isolation(calendar, tmp_path):
     subject = engine(calendar, history())
     subject.advance(AT)

@@ -28,4 +28,6 @@ Separate public and evaluator manifests are sealed by the existing atomic artifa
 
 The queue can also register fiscal inputs from a sealed 04B financial history after re-admission against its exact configuration, revision and dependency lock. An existing verified information handoff can be reused at its declared cutoff. Re-evaluating at a new cutoff uses the causal state or deterministic replay.
 
+When private distress occurs at fiscal closing, an already due next-quarter schedule and early estimate remain eligible until the public notice. The next quarter receives no fabricated actuals or private plan. Explicit forecast sources must belong to the forecast issuer and be public at issuance. The 04B journal dates describe the retrospective accounting transaction sequence. The 04C information clock controls when that completed ledger and its consequences are disclosed.
+
 [Proposed decisions](SDO_DECISION_REGISTER_v1.0.6-proposed.md) · [Mathematical reference §8](SDO_MATHEMATICAL_REFERENCE.md#8-expectations-disclosures-and-event-packets) · [Expected-margin S09 protocol](../research/SDO_04C_S09_EXPECTED_PROTOCOL.md)
