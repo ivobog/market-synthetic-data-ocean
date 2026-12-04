@@ -43,9 +43,14 @@ def generate_fixture(
     sessions=3,
     selected=None,
     reverse=False,
+    market_seed=883310,
+    scenario=None,
+    world_id=None,
 ):
     output.mkdir(parents=True, exist_ok=True)
-    payload = request(n=population, sessions=sessions, warmup=2, reverse=reverse)
+    payload = request(n=population, sessions=sessions, warmup=2, seed=market_seed, reverse=reverse)
+    if world_id is not None:
+        payload["world_id"] = world_id
     payload["experiment"]["calendar"].update(
         origin=BEFORE, range_start="2019-01-01", range_end="2022-12-30"
     )
@@ -104,6 +109,7 @@ def generate_fixture(
         base,
         catalogue,
         shares=shares,
+        scenario=scenario,
         revision=revision,
         lock=lock,
         history="observed",

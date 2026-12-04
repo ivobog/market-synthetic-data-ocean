@@ -28,6 +28,10 @@ jobs:
         run: uv pip check --python .venv
       - name: Lint
         run: uv run --locked ruff check .
+      - name: Report laboratory procedure and actual scoring isolation
+        run: >-
+          uv run --locked pytest -q -s tests/test_laboratory.py
+          -k "actual_lab_isolation or resume_and_freeze"
       - name: Run focused tests
         run: uv run --locked pytest
       - name: Report the actual public-only isolation probe
@@ -42,6 +46,10 @@ jobs:
           tests/test_blinded_admission.py -k "chain_receipt or actual_integrated_isolation or future_only"
       - name: Report prepared research isolation
         run: uv run --locked pytest -q -s tests/test_research_access.py -k actual_research_isolation
+      - name: Measure laboratory reuse with the restricted worker
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux'
+        shell: bash
+        run: uv run --locked python research/qualify_laboratory.py "$RUNNER_TEMP/sdo06a"
       - name: Build sdist and wheel
         run: uv build
       - name: Smoke test the built wheel
