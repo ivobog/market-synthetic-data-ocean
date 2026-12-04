@@ -32,6 +32,8 @@ jobs:
         run: uv run --locked pytest
       - name: Report the actual public-only isolation probe
         run: uv run --locked pytest -s -q tests/test_scenario_core.py -k actual_isolated_process
+      - name: Report the published information isolation probe
+        run: uv run --locked pytest -s -q tests/test_information.py -k actual_isolation
       - name: Build sdist and wheel
         run: uv build
       - name: Smoke test the built wheel
@@ -55,4 +57,5 @@ jobs:
           tests/test_advanced.py tests/test_advanced_properties.py
           tests/test_technical_oracles.py tests/test_technical_properties.py
           tests/test_finance_properties.py tests/test_company_finance_properties.py
+          tests/test_information_properties.py
           --hypothesis-show-statistics
