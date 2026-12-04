@@ -31,3 +31,9 @@ Repeat detail mode with v1.7.3 to compare the same qualified fictional inputs. T
 Provider-specific indicators, forecasts and security classifications require separate equivalence evidence. The native technical compiler provides its existing rolling and Wilder values. Financial and real-estate compatibility labels identify role fixtures. TVIE's operational scoring status remains provisional for these uploads. The TVIE releases can replay individual snapshots; this harness compares their returned listing, score and strategy outputs across the saved sequence.
 
 SDO-05B retains full cold integrated profiling, frozen confirmation and final G5. SDO-06A should preserve immutable source digests in the durable dataset store, retain observation and evaluation clocks with each snapshot, support bounded range reads, and journal admission and replay provenance as distinct phases. The compatibility format stores records shared across daily snapshots once per dataset.
+
+## Historical admission and blinded handoff
+
+The independent verifier reconciles historical balances, TTM and FY0 values, and growth during dataset admission. It uses only compatible quarterly reports published for the issuer by the evaluation cutoff. It checks the cited periods, clock, units and basis, and requires missing values when a period block or denominator lacks support. Published terminal-distress notices still suppress ordinary historical values.
+
+The archive described here is a diagnostic integration artifact with named treatments and multiple snapshots. SDO-05A and SDO-06A must qualify a separate blinded handoff with opaque treatment identities and cutoff-limited observables. The scoring view must exclude future snapshots, unpublished information, private truth and response assignments. Qualified immutable reuse and efficient observation access remain requirements. See the [accepted v1.0.8 amendment](SDO_DECISION_REGISTER_v1.0.8.md).

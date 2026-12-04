@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from .._contracts import digest, fields, hex_digest, strict_json
 from ..artifacts import ArtifactError, _check_paths, verify_artifact
 from ..calendar import CALENDAR_VERSION, FIRST_DATE, LAST_DATE, CalendarSpec, SessionCalendar
-from ..finance.model import time_from_record
+from ..finance.model import BASIS, time_from_record
 from ..information.artifacts import validate_public_record
 from ..market.records import BARS
 from ..public_data import FUND_BARS, json_rows, safe_text, seal_manifest, validate_row
@@ -244,12 +244,49 @@ def close_enough(actual, expected, label):
     )
 
 
-def verify_historical_values(values, reports):
+def verify_historical_values(observations, reports):
+    """Reconcile published historical values and their exact supporting periods."""
     periods = sorted(reports, key=lambda row: row["target"])
-    recent = periods[-4:]
+    require(
+        len({row["target"] for row in periods}) == len(periods),
+        "Duplicate eligible fiscal periods",
+    )
 
-    def consecutive(rows):
-        return all(a["period_end_exclusive"] == b["target"] for a, b in zip(rows, rows[1:]))
+    def consecutive(rows, length):
+        return len(rows) == length and all(
+            a["period_end_exclusive"] == b["target"] for a, b in zip(rows, rows[1:])
+        )
+
+    def check(block, expected, *, prior=()):
+        refs = {row["record_id"] for row in (*block, *prior)}
+        clock = max((row["public_at"] for row in (*block, *prior)), default=None)
+        end = block[-1]["period_end_exclusive"] if block else None
+        for binding, (value, unit) in expected.items():
+            actual, _, _, actual_unit, basis, available_at, cited, target = observations[binding]
+            if value is None or unit == "date":
+                require(actual == value, f"Inconsistent native {binding}")
+            else:
+                require(actual is not None, f"Missing native {binding}")
+                close_enough(actual, value, binding)
+            if actual is not None or cited:
+                require(
+                    len(cited) == len(refs)
+                    and set(cited) == refs
+                    and bool(refs)
+                    and actual_unit == unit
+                    and basis == BASIS
+                    and available_at == clock
+                    and target == end,
+                    f"Incompatible historical lineage for {binding}",
+                )
+
+    def ratio(num, den):
+        return num / den if den > 0 else None
+
+    def inclusive_end(block):
+        return (
+            date.fromisoformat(block[-1]["period_end_exclusive"]) - timedelta(days=1)
+        ).isoformat()
 
     def combine(rows):
         income = {
@@ -259,8 +296,24 @@ def verify_historical_values(values, reports):
         cash = {key: sum(row["cash_flow"][key] for row in rows) for key in ("cfo", "capex", "fcf")}
         return income | cash | {"dividends": sum(row["dividends"] for row in rows)}
 
-    if len(recent) == 4 and consecutive(recent):
-        total = combine(recent)
+    quarter = periods[-1:]
+    balance = quarter[0]["balance"] if quarter else {}
+    debt = balance["debt"] - balance["cash"] if balance else None
+    check(
+        quarter,
+        {
+            "net_debt": (debt, "USD_thousands"),
+            "assets": (balance.get("assets"), "USD_thousands"),
+            "cash": (balance.get("cash"), "USD_thousands"),
+            "total_equity": (balance.get("equity"), "USD_thousands"),
+            "current": (inclusive_end(quarter) if quarter else None, "date"),
+        },
+    )
+
+    recent = periods[-4:] if consecutive(periods[-4:], 4) else []
+    total = combine(recent) if recent else {}
+    expected = {
+        binding: (total.get(name), "USD_thousands")
         for binding, name in (
             ("revenue_ttm", "revenue"),
             ("ebitda_ttm", "ebitda"),
@@ -269,67 +322,61 @@ def verify_historical_values(values, reports):
             ("cfo", "cfo"),
             ("capex", "capex"),
             ("fcf_ttm", "fcf"),
-        ):
-            close_enough(values[binding], total[name], binding)
-        close_enough(values["cash_dividends_ttm"], -total["dividends"], "signed dividends")
-        for binding, num, den in (
-            ("operating_margin_ttm", total["ebit"], total["revenue"]),
-            ("fcf_margin_ttm", total["fcf"], total["revenue"]),
-            ("interest_coverage", total["ebitda"], total["interest"]),
-            ("dividend_payout", total["dividends"], total["net_income"]),
-            ("provider_net_debt_ebitda", values["net_debt"], total["ebitda"]),
-        ):
-            if den > 0:
-                close_enough(values[binding], num / den, binding)
-            else:
-                require(values[binding] is None, "Invalid historical denominator was populated")
-        if len(periods) >= 8 and consecutive(periods[-8:]):
-            earlier = combine(periods[-8:-4])
-            for binding, metric in (
-                ("sales_growth_ttm_yoy", "revenue"),
-                ("ebitda_growth_ttm", "ebitda"),
-                ("fcf_growth_ttm", "fcf"),
-            ):
-                if earlier[metric] > 0 and total[metric] >= 0:
-                    close_enough(
-                        values[binding],
-                        (total[metric] - earlier[metric]) / earlier[metric],
-                        binding,
-                    )
-                else:
-                    require(values[binding] is None, "Invalid growth denominator was populated")
-    else:
-        require(values["revenue_ttm"] is None, "Incomplete report block supplied TTM revenue")
+        )
+    }
+    expected["cash_dividends_ttm"] = (-total["dividends"] if total else None, "USD_thousands")
+    for binding, num, den, unit in (
+        ("operating_margin_ttm", total.get("ebit"), "revenue", "fraction"),
+        ("fcf_margin_ttm", total.get("fcf"), "revenue", "fraction"),
+        ("interest_coverage", total.get("ebitda"), "interest", "multiple"),
+        ("dividend_payout", total.get("dividends"), "net_income", "fraction"),
+        ("provider_net_debt_ebitda", debt, "ebitda", "multiple"),
+    ):
+        expected[binding] = (ratio(num, total[den]) if total else None, unit)
+    check(recent, expected)
+
+    prior = periods[-8:-4] if consecutive(periods[-8:], 8) else []
+    earlier = combine(prior) if prior else {}
+    growth = {}
+    for binding, metric in (
+        ("sales_growth_ttm_yoy", "revenue"),
+        ("ebitda_growth_ttm", "ebitda"),
+        ("fcf_growth_ttm", "fcf"),
+    ):
+        value = (
+            ratio(total[metric] - earlier[metric], earlier[metric])
+            if (earlier and total[metric] >= 0)
+            else None
+        )
+        growth[binding] = (value, "fraction")
+    check(recent, growth, prior=prior)
+
     annual = defaultdict(list)
     for item in periods:
         annual[item["target"][:4]].append(item)
-    complete = [items for items in annual.values() if len(items) == 4 and consecutive(items)]
-    if complete:
-        block = complete[-1]
-        total = combine(block)
-        close_enough(values["sales_0"], total["revenue"], "complete annual revenue")
-        close_enough(values["ni_0"], total["net_income"], "complete annual net income")
-        if total["revenue"] > 0:
-            close_enough(
-                values["margin_0"], total["net_income"] / total["revenue"], "annual margin"
-            )
-        end = date.fromisoformat(block[-1]["period_end_exclusive"]) - timedelta(days=1)
-        require(
-            values["annual"] == end.isoformat(), "Annual fiscal date is not a disclosed fiscal end"
-        )
-    else:
-        require(
-            values["sales_0"] is None and values["annual"] is None,
-            "An incomplete fiscal year was used",
-        )
+    block = next((rows for rows in reversed(annual.values()) if consecutive(rows, 4)), [])
+    total = combine(block) if block else {}
+    check(
+        block,
+        {
+            "sales_0": (total.get("revenue"), "USD_thousands"),
+            "ni_0": (total.get("net_income"), "USD_thousands"),
+            "margin_0": (
+                ratio(total["net_income"], total["revenue"]) if total else None,
+                "fraction",
+            ),
+            "annual": (inclusive_end(block) if block else None, "date"),
+        },
+    )
 
 
-def verify_finance(snapshot, context, observations, sources, public, bar):
+def verify_finance(snapshot, context, observations, sources, public, bar, *, issuer):
     cutoff = snapshot["evaluation"]
     public = {
         key: [row for row in rows if row["public_at"] <= cutoff] for key, rows in public.items()
     }
-    report = max(public.get("report", ()), default=None, key=lambda row: row["target"])
+    reports = [row for row in public.get("report", ()) if row["report_type"] == "quarterly"]
+    report = max(reports, default=None, key=lambda row: row["target"])
     terminal = bool(public.get("distress"))
     require(
         bool(context["distress_ref"]) == terminal, "Distress eligibility differs from public notice"
@@ -376,16 +423,25 @@ def verify_finance(snapshot, context, observations, sources, public, bar):
         )
     for key in FINANCE_FIELDS:
         item = observations[key]
-        require(
-            all(ref in sources or (quote and ref == quote["source_ref"]) for ref in item[6]),
-            "Financial or forecast observation refers to an unknown source",
-        )
         for ref in item[6]:
-            if ref in sources:
+            source = sources.get(ref)
+            if source is None:
                 require(
-                    item[5] is not None and sources[ref]["public_at"] <= item[5] <= cutoff,
-                    "Unavailable report or forecast leaked into a historical snapshot",
+                    quote and ref == quote["source_ref"],
+                    "Financial or forecast observation refers to an unknown source",
                 )
+                continue
+            require(
+                source["issuer_id"] == issuer
+                and (bar is None or source["world_id"] == bar["world_id"]),
+                f"Foreign issuer or world in financial lineage for {key}",
+            )
+            require(
+                item[5] is not None and source["public_at"] <= item[5] <= cutoff,
+                "Unavailable report or forecast leaked into a historical snapshot",
+            )
+            if source["kind"] == "report":
+                require(source["report_type"] == "quarterly", "Incompatible published report type")
         if terminal:
             require(
                 item[0] is None and item[2] == "TERMINAL_DISTRESS",
@@ -393,24 +449,11 @@ def verify_finance(snapshot, context, observations, sources, public, bar):
             )
     if terminal:
         return
+    verify_historical_values(observations, reports)
     values = {key: item[0] for key, item in observations.items()}
     if upcoming:
         d = time_from_record(upcoming["planned_at"]).astimezone(ZoneInfo("America/New_York")).date()
         require(values["earnings_date"] == d.isoformat(), "Earnings date is not its known schedule")
-    if report:
-        balance = report["balance"]
-        for field, actual in {
-            "net_debt": balance["debt"] - balance["cash"],
-            "assets": balance["assets"],
-            "cash": balance["cash"],
-            "total_equity": balance["equity"],
-        }.items():
-            close_enough(values[field], actual, field)
-        end = report["period_end_exclusive"]
-        require(
-            values["current"] == (date.fromisoformat(end) - timedelta(days=1)).isoformat(),
-            "Current fiscal end is not the last disclosed fiscal period",
-        )
     if values["sales_fq"] is not None or values["ni_fq"] is not None:
         revenue, income = (observations[key] for key in ("sales_fq", "ni_fq"))
         require(
@@ -554,8 +597,9 @@ def verify_snapshot(root, catalogue, snapshot, sources, issuers):
                 )
             if layout == "stock":
                 fields(context, {"quote", "upcoming", "distress_ref", "latest_release_ref"})
+                issuer = f"issuer:{csv_row[0]}"
                 verify_finance(
-                    snapshot, context, native, sources, issuers.get(f"issuer:{csv_row[0]}", {}), bar
+                    snapshot, context, native, sources, issuers.get(issuer, {}), bar, issuer=issuer
                 )
         require(
             bool(ids) and (layout == "stock" or symbols == EXPECTED_ROLES),

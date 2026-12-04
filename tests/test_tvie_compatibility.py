@@ -147,3 +147,90 @@ def test_physical_header_and_noncanonical_serialization(package):
     assert len(read_layout(raw, catalogue.headers["stock"])) == 11
     with pytest.raises(ArtifactError, match="Noncanonical"):
         read_layout(raw.replace(b"\r\n", b"\n"), catalogue.headers["stock"])
+
+
+@pytest.mark.parametrize(
+    ("case", "binding", "message"),
+    [
+        ("tenfold", "revenue_ttm", "Inconsistent native revenue_ttm"),
+        ("increase", "ebitda_ttm", "Inconsistent native ebitda_ttm"),
+        ("increase", "operating_margin_ttm", "Inconsistent native operating_margin_ttm"),
+        ("increase", "ni_0", "Inconsistent native ni_0"),
+        ("growth", "sales_growth_ttm_yoy", "Inconsistent native sales_growth_ttm_yoy"),
+        ("incomplete", "ebitda_ttm", "Inconsistent native ebitda_ttm"),
+        ("foreign", "revenue_ttm", "Foreign issuer or world"),
+        ("wrong_quarter", "revenue_ttm", "Incompatible historical lineage for revenue_ttm"),
+        ("wrong_basis", "revenue_ttm", "Incompatible historical lineage for revenue_ttm"),
+    ],
+)
+def test_resealed_historical_observations_reconcile_with_disclosed_reports(
+    package, tmp_path, case, binding, message
+):
+    dataset, catalogue = package
+    prefix = f"snapshots/reference/{PUBLIC}/stock"
+    positions = {
+        entry["canonical_binding"]: i for i, entry in enumerate(catalogue.mappings["stock"])
+    }
+    pos = positions[binding]
+
+    def edit(files):
+        cells = list(csv.reader(io.StringIO(files[prefix + ".csv"].decode(), newline="")))
+        rows = [strict_json(raw) for raw in files[prefix + ".jsonl"].splitlines()]
+        reports = [strict_json(raw) for raw in files["information/report.jsonl"].splitlines()]
+        coverage = strict_json(files["coverage.json"])
+        n = 2 if case == "incomplete" else 0
+        item = rows[n]["fields"][pos]
+        assert rows[n]["identity"] == f"listing:SYN{n + 1:06d}:XNYS"
+
+        def populate(key, native, csv_value):
+            index = positions[key]
+            old = rows[n]["fields"][index]
+            if old[0] is None:
+                entry = coverage["stock"][key]
+                mask = f"{old[1]}:{old[2]}"
+                entry["counts"][mask] -= 1
+                if not entry["counts"][mask]:
+                    del entry["counts"][mask]
+                entry["counts"]["AVAILABLE"] = entry["counts"].get("AVAILABLE", 0) + 1
+                entry["populated_rows"] += 1
+            rows[n]["fields"][index] = native
+            cells[n + 1][index] = csv_value
+
+        if case in {"growth", "incomplete"}:
+            assert item[0] is None
+            source_binding = "revenue_ttm" if case == "growth" else "cash"
+            support = rows[n]["fields"][positions[source_binding]]
+            new = [0, "AVAILABLE", "QUALIFIED", item[3], support[4], *support[5:]]
+            populate(binding, new, "0")
+            if case == "incomplete":
+                currency = ["USD", "AVAILABLE", None, "ISO-4217", *new[4:]]
+                populate("currency.ebitda_ttm", currency, "USD")
+        elif case == "wrong_basis":
+            item[4] = "incompatible-accounting-basis"
+        elif case in {"foreign", "wrong_quarter"}:
+            issuer, target = (
+                ("issuer:SYN000002", "2020-04-01")
+                if case == "foreign"
+                else ("issuer:SYN000001", "2020-01-01")
+            )
+            wrong = next(
+                report
+                for report in reports
+                if (report["issuer_id"], report["target"]) == (issuer, target)
+            )
+            assert wrong["record_id"] not in item[6] and wrong["public_at"] <= item[5]
+            item[6][0] = wrong["record_id"]
+        else:
+            if case == "tenfold":
+                assert item[0] == 239184 and cells[n + 1][pos] == "239184000"
+                item[0] *= 10
+            else:
+                item[0] += 1
+            scale = 100 if item[3] == "fraction" else 1000
+            cells[n + 1][pos] = format(item[0] * scale, ".15g")
+        files["coverage.json"] = canonical_json(coverage) + b"\n"
+        files[prefix + ".csv"] = as_csv(cells)
+        files[prefix + ".jsonl"] = b"".join(canonical_json(row) + b"\n" for row in rows)
+
+    with pytest.raises(ArtifactError, match=message):
+        verify_dataset(reseal(dataset, tmp_path / "resealed", edit), catalogue)
