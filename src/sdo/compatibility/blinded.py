@@ -301,14 +301,16 @@ def _validate_cell(native, physical, column, symbol, snapshot, parent):
     reconcile_cell(physical, native, column, parent, snapshot)
 
 
-def _validate_session(root, snapshot, catalogue):
-    path = root / "inputs" / snapshot["date"]
+def _validate_session(root, snapshot, catalogue, entries, observe):
+    path = f"inputs/{snapshot['date']}"
     issuers = set()
     for layout in LAYOUTS:
-        rows = read_layout((path / f"{layout}.csv").read_bytes(), catalogue.headers[layout])
+        rows = read_layout(
+            _sealed_bytes(root, entries[f"{path}/{layout}.csv"]), catalogue.headers[layout]
+        )
         seen = set()
         for physical, row in zip(
-            rows, _records((path / f"{layout}.jsonl").read_bytes()), strict=True
+            rows, _records(_sealed_bytes(root, entries[f"{path}/{layout}.jsonl"])), strict=True
         ):
             fields(row, {"identity", "fields"})
             symbol = physical[0]
@@ -331,15 +333,17 @@ def _validate_session(root, snapshot, catalogue):
                 key = column["canonical_binding"]
                 _validate_cell(native, cell, column, symbol, snapshot, prior.get(key[9:]))
                 prior[key] = cell
+            if observe is not None and layout == "stock":
+                observe(snapshot, catalogue.mappings[layout], row)
         require(
             bool(seen) and (layout == "stock" or seen == set(ROLES)), "Incomplete observable layout"
         )
     return issuers
 
 
-def _validate_information(root, issuers, cutoff):
+def _validate_information(root, issuers, cutoff, entry):
     seen = set()
-    for row in _records((root / "information.jsonl").read_bytes()):
+    for row in _records(_sealed_bytes(root, entry)):
         kind = row["kind"]
         fields(row, {"kind", "source", "issuer_id", "public_at", *INFORMATION[kind]})
         require(
@@ -367,7 +371,7 @@ def _validate_information(root, issuers, cutoff):
                 )
 
 
-def _verify_view(root, *, expected_id):
+def _verify_view(root, *, expected_id, observe=None):
     root = _directory(root)
     path = root / MANIFEST
     _check_link(path)
@@ -421,17 +425,18 @@ def _verify_view(root, *, expected_id):
     _verify_files(root, entries, ignored=MANIFEST)
     catalogue = Catalogue.load(root / "schemas")
     issuers = set()
+    index = {entry.path: entry for entry in entries}
     for row in manifest["sessions"]:
-        issuers.update(_validate_session(root, row, catalogue))
-    _validate_information(root, issuers, cutoff)
+        issuers.update(_validate_session(root, row, catalogue, index, observe))
+    _validate_information(root, issuers, cutoff, index["information.jsonl"])
     return manifest
 
 
-def verify_view(root):
+def verify_view(root, *, observe=None):
     """Reopen and independently verify exactly the scoped observable files."""
     root = Path(root)
     try:
-        return _verify_view(root, expected_id=_invocation(root.name))
+        return _verify_view(root, expected_id=_invocation(root.name), observe=observe)
     except (KeyError, ValueError, TypeError, OSError, AttributeError, OverflowError) as exc:
         if isinstance(exc, ArtifactError):
             raise

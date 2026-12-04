@@ -74,7 +74,7 @@ def run(retained, destination, *, mode, reuse_standard=None):
     request = HistoryRequest(
         model,
         tuple(CompanyInput(row.issuer_id, row.sector_id) for row in config.listings),
-        12,
+        evidence["financial_quarters"],
     )
     calendar = SessionCalendar(
         CalendarSpec(
@@ -108,7 +108,7 @@ def run(retained, destination, *, mode, reuse_standard=None):
             destination,
             catalogue,
             engine,
-            [("efficient", public, config, range(30), source)],
+            [("efficient", public, config, range(evidence["observed_sessions"]), source)],
             revision,
             lock,
             information_source=information_hash,

@@ -92,6 +92,7 @@ def main():
         print(compatibility_probe.strip())
         blind = run(sys.executable, str(here / "blinded_wheel_probe.py"))
         assert "SDO05A_BLINDED_WHEEL_SMOKE" in blind
+        assert "SDO05B_RESEARCH_WHEEL_SMOKE" in blind
         print(blind.strip())
     print("Installed wheel smoke passed with a network guard and core-only environment")
 
