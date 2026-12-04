@@ -73,12 +73,13 @@ def prefix(market, scenario):
     first, second = control.advance(block_length), intervention.advance(block_length)
     import numpy as np
 
-    for field in ("open", "high", "low", "close", "volume"):
-        assert np.array_equal(getattr(first, field), getattr(second, field)), field
+    for left, right in zip(first.bars, second.bars, strict=True):
+        for field in ("open", "high", "low", "close", "volume"):
+            assert np.array_equal(getattr(left, field), getattr(right, field)), field
     return {
         "last_unaffected_index": stop - 1,
         "exact_ohlcv_equal": True,
-        "closes_sha256": digest(first.close.tobytes()),
+        "closes_sha256": digest(b"".join(bar.close.tobytes() for bar in first.bars)),
     }
 
 
