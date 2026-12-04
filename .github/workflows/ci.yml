@@ -36,6 +36,10 @@ jobs:
         run: uv run --locked pytest -s -q tests/test_information.py -k actual_isolation
       - name: Report the treated market isolation probe
         run: uv run --locked pytest -s -q tests/test_earnings.py -k actual_isolation
+      - name: Report integrated qualification and restricted scoring
+        run: >-
+          uv run --locked pytest -q -s tests/test_integrated_qualification.py
+          tests/test_blinded_admission.py -k "chain_receipt or actual_integrated_isolation or future_only"
       - name: Build sdist and wheel
         run: uv build
       - name: Smoke test the built wheel

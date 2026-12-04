@@ -1,0 +1,305 @@
+{
+  "schema_version": 1,
+  "deterministic": [
+    {
+      "id": "R7-CFO",
+      "contract": "C03",
+      "family": "accounting",
+      "target": "reported CFO",
+      "transformation": "add one native thousand USD",
+      "detector": "sdo.finance.audit_company",
+      "clean_control": "04A native control and R7 q8",
+      "expected": "REJECT",
+      "provenance": "R7 R5 issuer 7 seed 41031 q8; current independent 04A regression"
+    },
+    {
+      "id": "R7-FCF",
+      "contract": "C03",
+      "family": "accounting",
+      "target": "reported FCF",
+      "transformation": "add one native thousand USD",
+      "detector": "sdo.finance.audit_company",
+      "clean_control": "04A native control and R7 q8",
+      "expected": "REJECT",
+      "provenance": "R7 R5 issuer 7 seed 41031 q8; current independent 04A regression"
+    },
+    {
+      "id": "R7-EQUITY",
+      "contract": "C03",
+      "family": "accounting",
+      "target": "reported equity",
+      "transformation": "add one native thousand USD",
+      "detector": "sdo.finance.audit_company",
+      "clean_control": "04A native control and R7 q8",
+      "expected": "REJECT",
+      "provenance": "R7 R5 issuer 7 seed 41031 q8; current independent 04A regression"
+    },
+    {
+      "id": "R7-SHARES",
+      "contract": "C03",
+      "family": "accounting",
+      "target": "ending shares",
+      "transformation": "add one thousand shares",
+      "detector": "sdo.finance.audit_company",
+      "clean_control": "04A native control and R7 q8",
+      "expected": "REJECT",
+      "provenance": "R7 R5 issuer 7 seed 41031 q8; current independent 04A regression"
+    },
+    {
+      "id": "R7-EPS",
+      "contract": "C03",
+      "family": "accounting",
+      "target": "basic EPS",
+      "transformation": "add one USD per share",
+      "detector": "sdo.finance.audit_company",
+      "clean_control": "04A native control and R7 q8",
+      "expected": "REJECT",
+      "provenance": "R7 R5 issuer 7 seed 41031 q8; current independent 04A regression"
+    },
+    {
+      "id": "R7-EBITDA",
+      "contract": "C03",
+      "family": "accounting",
+      "target": "reported EBITDA",
+      "transformation": "add one native thousand USD",
+      "detector": "sdo.finance.audit_company",
+      "clean_control": "04A native control and R7 q8",
+      "expected": "REJECT",
+      "provenance": "R7 R5 issuer 7 seed 41031 q8; current independent 04A regression"
+    },
+    {
+      "id": "R7-BALANCED",
+      "contract": "C03",
+      "family": "accounting",
+      "target": "reported assets and equity",
+      "transformation": "add one unit to both, preserving balance",
+      "detector": "sdo.finance.audit_company",
+      "clean_control": "04A native control and R7 q8",
+      "expected": "REJECT",
+      "provenance": "R7 R5 issuer 7 seed 41031 q8; current independent 04A regression"
+    },
+    {
+      "id": "R7-JOURNAL",
+      "contract": "C03",
+      "family": "accounting",
+      "target": "first retained transaction",
+      "transformation": "add one unit",
+      "detector": "sdo.finance.audit_company",
+      "clean_control": "04A native control and R7 q8",
+      "expected": "REJECT",
+      "provenance": "R7 R5 issuer 7 seed 41031 q8; current independent 04A regression"
+    },
+    {
+      "id": "R7-CASH",
+      "contract": "C03",
+      "family": "accounting",
+      "target": "cash closing balance",
+      "transformation": "add one unit",
+      "detector": "sdo.finance.audit_company",
+      "clean_control": "04A native control and R7 q8",
+      "expected": "REJECT",
+      "provenance": "R7 R5 issuer 7 seed 41031 q8; current independent 04A regression"
+    },
+    {
+      "id": "A01",
+      "contract": "C03",
+      "family": "financing",
+      "target": "funding feasibility",
+      "transformation": "reseal impossible noncash receipt",
+      "detector": "tests/test_finance.py",
+      "clean_control": "accepted 04A case",
+      "expected": "REJECT",
+      "provenance": "accepted 04A case"
+    },
+    {
+      "id": "B01",
+      "contract": "C07",
+      "family": "distress",
+      "target": "terminal notice boundary",
+      "transformation": "inject stale ordinary actual after notice",
+      "detector": "tests/test_s09_study.py",
+      "clean_control": "accepted S09 corrected control",
+      "expected": "REJECT",
+      "provenance": "accepted S09 corrected control"
+    },
+    {
+      "id": "C01-RELEASE",
+      "contract": "C09",
+      "family": "information",
+      "target": "first executable session and packet lineage",
+      "transformation": "reseal impossible phase or foreign lineage",
+      "detector": "tests/test_information.py",
+      "clean_control": "accepted 04C case",
+      "expected": "REJECT",
+      "provenance": "accepted 04C case"
+    },
+    {
+      "id": "D01",
+      "contract": "C12",
+      "family": "response",
+      "target": "event-level risk record at an observed lag",
+      "transformation": "drop one required risk row",
+      "detector": "tests/test_earnings.py",
+      "clean_control": "accepted 04D case",
+      "expected": "REJECT",
+      "provenance": "accepted 04D case"
+    },
+    {
+      "id": "E01",
+      "contract": "C07",
+      "family": "compatibility",
+      "target": "TTM revenue in USD and USD thousands",
+      "transformation": "multiply matching CSV and native observations by ten and reseal",
+      "detector": "tests/test_tvie_compatibility.py",
+      "clean_control": "accepted E01 deterministic complete dataset",
+      "expected": "REJECT",
+      "provenance": "accepted E01 deterministic complete dataset"
+    },
+    {
+      "id": "C07-TREATED",
+      "contract": "C07",
+      "family": "valuation",
+      "target": "market capitalisation of a treated listing",
+      "transformation": "replace with independently calculated untreated close times known shares and reseal",
+      "detector": "tests/test_integrated_qualification.py",
+      "clean_control": "05A matched fixed-origin PEAD and untreated compact fixture",
+      "expected": "REJECT",
+      "provenance": "05A matched fixed-origin PEAD and untreated compact fixture"
+    },
+    {
+      "id": "C12-OWN",
+      "contract": "C12",
+      "family": "response",
+      "target": "nonzero own response for an observed lag",
+      "transformation": "delete one physical contribution from the sealed source stream presented to the independent oracle",
+      "detector": "tests/test_integrated_qualification.py",
+      "clean_control": "05A actual PEAD compact fixture",
+      "expected": "REJECT",
+      "provenance": "05A actual PEAD compact fixture"
+    },
+    {
+      "id": "FUTURE-VIEW",
+      "contract": "C11",
+      "family": "blinded view",
+      "target": "available_at of a published observation",
+      "transformation": "move one clock to the next session and reseal",
+      "detector": "tests/test_blinded_admission.py",
+      "clean_control": "05A deterministic boundary",
+      "expected": "REJECT",
+      "provenance": "05A deterministic boundary"
+    },
+    {
+      "id": "LABEL-VIEW",
+      "contract": "C11",
+      "family": "blinded view",
+      "target": "opaque source reference",
+      "transformation": "replace reference with a treatment name and reseal",
+      "detector": "tests/test_blinded_admission.py",
+      "clean_control": "05A deterministic boundary",
+      "expected": "REJECT",
+      "provenance": "05A deterministic boundary"
+    },
+    {
+      "id": "FORECAST-TARGET",
+      "contract": "C07",
+      "family": "forecast",
+      "target": "joint upcoming estimate",
+      "transformation": "reseal incompatible targets for the native projection",
+      "detector": "tests/test_tvie_compatibility.py",
+      "clean_control": "accepted integrated compatibility fixture",
+      "expected": "REJECT",
+      "provenance": "accepted integrated compatibility fixture"
+    },
+    {
+      "id": "CALENDAR",
+      "contract": "C09",
+      "family": "availability",
+      "target": "release calendar and timing",
+      "transformation": "shift into an impossible execution interval",
+      "detector": "tests/test_information.py",
+      "clean_control": "accepted 04C calendar fixture",
+      "expected": "REJECT",
+      "provenance": "accepted 04C calendar fixture"
+    },
+    {
+      "id": "OHLC",
+      "contract": "C04",
+      "family": "market",
+      "target": "bar range and volume",
+      "transformation": "NaN, overflow, negative integral or containment defect",
+      "detector": "tests/test_f0.py",
+      "clean_control": "accepted typed F0 control",
+      "expected": "REJECT",
+      "provenance": "accepted typed F0 control"
+    },
+    {
+      "id": "CHECKPOINT",
+      "contract": "C08",
+      "family": "continuation",
+      "target": "market response plan at restoration",
+      "transformation": "swap plan identity while preserving stream shape",
+      "detector": "tests/test_earnings.py",
+      "clean_control": "accepted PEAD control",
+      "expected": "REJECT",
+      "provenance": "accepted PEAD control"
+    },
+    {
+      "id": "WEIGHTS",
+      "contract": "C05",
+      "family": "benchmark",
+      "target": "fund membership and prior price",
+      "transformation": "contradict cutoff and identity with valid current price",
+      "detector": "tests/test_technical.py",
+      "clean_control": "accepted prior-price benchmark control",
+      "expected": "REJECT",
+      "provenance": "accepted prior-price benchmark control"
+    },
+    {
+      "id": "REL-ANCHOR",
+      "contract": "C06",
+      "family": "relative strength",
+      "target": "older bar availability and basis",
+      "transformation": "misclock a prior anchor with valid return values",
+      "detector": "tests/test_relative_admission.py",
+      "clean_control": "accepted technical comparison control",
+      "expected": "REJECT",
+      "provenance": "accepted technical comparison control"
+    },
+    {
+      "id": "ARTIFACT",
+      "contract": "C14",
+      "family": "artifact",
+      "target": "sealed subtree lifecycle",
+      "transformation": "interrupt or redirect file; add unexpected file or attempt overwrite",
+      "detector": "tests/test_artifacts.py",
+      "clean_control": "accepted atomic publication control",
+      "expected": "REJECT",
+      "provenance": "accepted atomic publication control"
+    }
+  ],
+  "statistical": {
+    "protocol": "research/SDO_05A_S10_PROTOCOL.md",
+    "runner": "research/qualification_challenges.py",
+    "levels": [
+      0.1,
+      0.25,
+      0.5,
+      1
+    ],
+    "strong_criterion": {
+      "observed": 0.9,
+      "lower95": 0.8
+    },
+    "intact_any_flag_upper95": 0.4,
+    "worlds": "independent replication",
+    "provenance": "R7 supported transformations; new SDO-05A development cohort",
+    "families": [
+      "independent_shuffle",
+      "joint_shuffle",
+      "sector_permutation",
+      "regime_permutation",
+      "reflection",
+      "gaussianization"
+    ]
+  }
+}

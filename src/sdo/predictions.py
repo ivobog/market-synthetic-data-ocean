@@ -9,8 +9,9 @@ from datetime import date
 from pathlib import Path
 
 from ._contracts import canonical_json, digest, fields, strict_json
-from .artifacts import ArtifactError, publish_artifact, verify_artifact
+from .artifacts import ArtifactError, FileRecord, publish_artifact, verify_artifact
 from .calendar import CALENDAR_VERSION, FIRST_DATE, LAST_DATE, CalendarSpec, SessionCalendar
+from .compatibility.blinded import _records, _sealed_bytes, verify_view
 from .core import ATTRIBUTION
 from .identity import RunIdentity
 from .isolation import IsolationUnavailable, restrict_to
@@ -279,6 +280,118 @@ def evaluate(predictions, run):
     }
 
 
+INTEGRATED_METHODS = {
+    "observed-close": "close",
+    "reported-revenue": "revenue_ttm",
+}
+
+
+def score_integrated(root, experiment, method):
+    """Smoke rank by one native input using the sealed cutoff context."""
+    from .technical.compatibility import Catalogue
+
+    if not re.fullmatch(r"[0-9a-f]{32}", experiment) or method not in INTEGRATED_METHODS:
+        raise ArtifactError("Unknown observable method or non-opaque experiment")
+    root = Path(root)
+    manifest = verify_view(root)
+    catalogue = Catalogue.load(root / "schemas")
+    binding = INTEGRATED_METHODS[method]
+    index = next(
+        i
+        for i, cell in enumerate(catalogue.mappings["stock"])
+        if cell["canonical_binding"] == binding
+    )
+    selected = f"inputs/{manifest['sessions'][-1]['date']}/stock.jsonl"
+    entry = next(FileRecord(**item) for item in manifest["files"] if item["path"] == selected)
+    eligible = []
+    for row in _records(_sealed_bytes(root, entry)):
+        value, status, _, _, _, clock, refs, _ = row["fields"][index]
+        if status == "AVAILABLE":
+            if clock is None or parse_stamp(clock) > parse_stamp(manifest["cutoff"]):
+                raise ArtifactError("Unqualified scoring observation")
+            eligible.append((row["identity"], value, refs))
+    definition = {
+        "id": method,
+        "version": 1,
+        "field_id": binding,
+        "ranking": "descending-native-value-then-listing-id",
+    }
+    protocol = {
+        "schema_version": 1,
+        "experiment_id": experiment,
+        "method": definition,
+        "frozen_method_sha256": digest(canonical_json(definition)),
+        "dataset_id": manifest["dataset_id"],
+        "dataset_sha256": manifest["manifest_sha256"],
+        "cutoff": manifest["cutoff"],
+    }
+    predictions = [
+        {
+            "experiment_id": experiment,
+            "listing_id": listing,
+            "alert_time": manifest["cutoff"],
+            "rank": rank,
+            "signal": value,
+            "observation_refs": refs,
+            "frozen_method_sha256": protocol["frozen_method_sha256"],
+        }
+        for rank, (listing, value, refs) in enumerate(
+            sorted(eligible, key=lambda item: (-item[1], item[0])), 1
+        )
+    ]
+    return {"protocol": protocol, "predictions": predictions}
+
+
+def freeze_integrated(public, destination, *, experiment, method, revision, lock, restricted=True):
+    """Seal predictions outside the scoring filesystem after matching the exact input."""
+    manifest = verify_view(public)
+    scored = (
+        _worker("integrated", public, experiment, method)
+        if restricted
+        else score_integrated(public, experiment, method)
+    )
+    protocol = scored["protocol"]
+    if (protocol["dataset_id"], protocol["dataset_sha256"], protocol["cutoff"]) != (
+        manifest["dataset_id"],
+        manifest["manifest_sha256"],
+        manifest["cutoff"],
+    ):
+        raise ArtifactError("Scoring view changed during isolated scoring")
+    protocol["access_mode"] = (
+        "linux-landlock" if restricted else "unrestricted-illustrative-fixture"
+    )
+    payload = canonical_json(protocol)
+    return publish_artifact(
+        destination,
+        RunIdentity(digest(payload), revision, lock),
+        {
+            PROTOCOL: payload,
+            PREDICTIONS: b"".join(canonical_line(row) for row in scored["predictions"]),
+        },
+    )
+
+
+def verify_integrated_predictions(directory, public):
+    manifest = verify_artifact(directory)
+    if {entry.path for entry in manifest.files} != {PROTOCOL, PREDICTIONS}:
+        raise ArtifactError("Unexpected integrated prediction files")
+    root = Path(directory)
+    payload = (root / PROTOCOL).read_bytes()
+    protocol = strict_json(payload)
+    access = protocol.pop("access_mode", None)
+    if access not in {"linux-landlock", "unrestricted-illustrative-fixture"}:
+        raise ArtifactError("Invalid scoring access provenance")
+    scored = score_integrated(public, protocol["experiment_id"], protocol["method"]["id"])
+    if (
+        manifest.identity.config_sha256 != digest(payload)
+        or protocol != scored["protocol"]
+        or (root / PREDICTIONS).read_bytes()
+        != b"".join(canonical_line(row) for row in scored["predictions"])
+    ):
+        raise ArtifactError("Integrated predictions disagree with the sealed cutoff view")
+    return protocol | {"access_mode": access}, scored["predictions"]
+
+
 def _main():
     from .isolation import probe
 
@@ -286,6 +399,9 @@ def _main():
     try:
         if mode == "probe":
             probe(root)
+        elif mode == "integrated":
+            restrict_to(root)
+            sys.stdout.buffer.write(canonical_json(score_integrated(root, *args)))
         elif mode == "score":
             # Load the fixed exchange schedule before restricting access to input files.
             calendar = SessionCalendar(
