@@ -95,6 +95,7 @@ def _truth(dataset, rules, max_bytes):
         bars[slot] = pair
     releases = {}
     if rules["truth"] == "scenario":
+        positive_ids = rules.get("scenario_positive_ids")
         traces = {}
         for row in records(INTERVENTIONS):
             event = row["scenario_instance_id"]
@@ -121,27 +122,61 @@ def _truth(dataset, rules, max_bytes):
             k = (event, listing, i)
             need(k not in starts, "Duplicate intervention attribution")
             starts.add(k)
-            if i == trace["start_index"] and row["component_log_return"] > 0 and i in sessions:
+            if (
+                i == trace["start_index"]
+                and row["component_log_return"] > 0
+                and i in sessions
+                and (positive_ids is None or event in positive_ids)
+            ):
                 need(trace["actual_at"] == sessions[i][1], "Wrong scenario activation clock")
                 earliest[event, listing] = i
         events = [(event, listing, i) for (event, listing), i in earliest.items()]
     else:
         need(EARNINGS_EVENTS in entries, "Missing qualified earnings event file")
+        labels = None
+        if rules["positive_event"] == "published-positive-eps":
+            declared_info = dataset["outcomes"].get("information")
+            need(declared_info is not None, "Missing evaluator-side published EPS evidence")
+            evidence = _directory(declared_info["root"])
+            need(
+                digest((evidence / "run_manifest.json").read_bytes())
+                == declared_info["manifest_sha256"],
+                "Evaluator earnings evidence changed",
+            )
+            manifest = verify_artifact(evidence)
+            need(
+                len(manifest.files) == 1 and manifest.files[0].path == "published_eps_labels.json",
+                "Unexpected evaluator earnings evidence",
+            )
+            public_eps = strict_json(_sealed_bytes(evidence, manifest.files[0]))
+            need(
+                all(
+                    context["earnings_response"][k] == v
+                    for k, v in public_eps["response_sources"].items()
+                ),
+                "Evaluator earnings source differs",
+            )
+            labels = public_eps["positive_public_eps"]
         events = []
         for row in records(EARNINGS_EVENTS):
             i, listing = row["index"], row["listing"]
-            if i not in sessions or row["status"] != "QUALIFIED":
+            if i not in sessions or (
+                row["status"] != "QUALIFIED" if labels is None else row["event_id"] not in labels
+            ):
                 continue
             need(
                 listing in entities
                 and row["first_session"] == sessions[i][0]
                 and row["executable_at"] == sessions[i][1]
                 and clock(row["release_public_at"]) < clock(sessions[i][1])
-                and type(row["observable_z"]) in {int, float}
-                and math.isfinite(row["observable_z"]),
+                and (
+                    labels is not None
+                    or type(row["observable_z"]) in {int, float}
+                    and math.isfinite(row["observable_z"])
+                ),
                 "Unexpected qualified earnings activation",
             )
-            if row["observable_z"] > 0:
+            if labels[row["event_id"]] if labels is not None else row["observable_z"] > 0:
                 events.append((row["event_id"], listing, i))
                 releases[row["event_id"], listing] = row["release_public_at"]
     need(
@@ -171,6 +206,14 @@ def _matching(events, entry, rules):
     return None
 
 
+def _forward(bars, listing, entry, horizon):
+    if entry is None:
+        return None
+    if all((listing, slot) in bars for slot in range(entry, entry + horizon)):
+        return math.log(bars[listing, entry + horizon - 1][1]) - math.log(bars[listing, entry][0])
+    return None
+
+
 def evaluate_world(truth, cutoffs, predictions, rules):
     """Count one first detection per event/listing and use strictly future executable returns."""
     grouped = defaultdict(list)
@@ -191,6 +234,11 @@ def evaluate_world(truth, cutoffs, predictions, rules):
     delay = []
     burden = []
     counts = Counter()
+    extra = rules.get("extra_forwards", [])
+    thresholds = rules.get("forward_thresholds", [])
+    executable_counts = [Counter() for _ in thresholds]
+    observed_cases = set()
+    eligible_observed_cases = set()
     for cutoff in sorted(cutoffs):
         i = lookup.get(cutoff[:10])
         moment = clock(cutoff)
@@ -214,6 +262,14 @@ def evaluate_world(truth, cutoffs, predictions, rules):
                 ]
             if eligible:
                 eligible_events.update(event[:2] for event in eligible)
+                if rules.get("observable_close"):
+                    eligible_observed_cases.update(
+                        event[:2]
+                        for event in eligible
+                        if moment >= clock(truth.sessions[event[2]][2])
+                    )
+            if len(eligible) > 1:
+                counts["OVERLAP"] += 1
             matches[listing] = _matching(eligible, entry, rules) if eligible else None
         positive_population += sum(match is not None for match in matches.values())
         universe += len(roster)
@@ -226,6 +282,21 @@ def evaluate_world(truth, cutoffs, predictions, rules):
         covered += len(rows)
         alerts = rows[: rules["top_k"]]
         burden.append(len(alerts))
+        alerted = {row["listing_id"] for row in alerts}
+        for threshold, counter in zip(thresholds, executable_counts, strict=True):
+            for row in rows:
+                listing = row["listing_id"]
+                value = _forward(truth.bars, listing, entry, threshold["sessions"])
+                if value is None:
+                    counter["eligible_censored"] += 1
+                    counter["alert_censored"] += listing in alerted
+                    continue
+                positive = value > threshold["threshold"]
+                counter["eligible_supported"] += 1
+                counter["eligible_positive"] += positive
+                if listing in alerted:
+                    counter["alert_supported"] += 1
+                    counter["true_positive"] += positive
         for row in alerts:
             listing = row["listing_id"]
             match = matches[listing]
@@ -259,6 +330,11 @@ def evaluate_world(truth, cutoffs, predictions, rules):
                 "activation_intraday_log_return": None,
             }
             if match:
+                if rules.get("observable_close"):
+                    first_close = truth.sessions[match[2]][2]
+                    result["first_observable_close"] = first_close
+                    if moment >= clock(first_close):
+                        observed_cases.add(match[:2])
                 activated = truth.bars.get((listing, match[2]))
                 prior = truth.bars.get((listing, match[2] - 1))
                 if activated:
@@ -272,20 +348,20 @@ def evaluate_world(truth, cutoffs, predictions, rules):
             if entry is not None and listing not in executable:
                 result["forward_censor"] = "NO_EXECUTABLE_LISTING_BAR"
             if listing in executable:
-                span = range(entry, entry + rules["forward"])
-                keys = [(listing, slot) for slot in span]
                 result["forward_censor"] = "INCOMPLETE_FORWARD_WINDOW"
-                if all(k in truth.bars for k in keys):
-                    start, stop = keys[0], keys[-1]
-                    result["entry_log_return"] = math.log(truth.bars[stop][1]) - math.log(
-                        truth.bars[start][0]
-                    )
+                value = _forward(truth.bars, listing, entry, rules["forward"])
+                if value is not None:
+                    result["entry_log_return"] = value
                     result["forward_censor"] = None
+            if extra:
+                result["additional_entry_log_returns"] = {
+                    str(h): _forward(truth.bars, listing, entry, h) for h in extra
+                }
             results.append(result)
     observed = [item["entry_log_return"] for item in results if item["forward_censor"] is None]
     count = len(results)
     unique = len(seen_events)
-    return {
+    result = {
         "eligible_stock_days": universe,
         "positive_stock_days": positive_population,
         "negative_stock_days": universe - positive_population - unknown_population,
@@ -316,6 +392,38 @@ def evaluate_world(truth, cutoffs, predictions, rules):
         "mean_entry_log_return": fmean(observed) if observed else None,
         "details": results,
     }
+    if extra:
+        additional = {}
+        for horizon in extra:
+            supported = [row["additional_entry_log_returns"][str(horizon)] for row in results]
+            supported = [value for value in supported if value is not None]
+            additional[str(horizon)] = {
+                "supported": len(supported),
+                "censored": count - len(supported),
+                "mean_entry_log_return": fmean(supported) if supported else None,
+            }
+        result["additional_forwards"] = additional
+        result["overlapping_stock_days"] = counts["OVERLAP"]
+    if rules.get("observable_close"):
+        result["observable_timing"] = {
+            "by_activation": counts["EARLY"] + counts["ON_TIME"],
+            "at_or_after_evidence": len(observed_cases),
+            "eligible_after_evidence": len(eligible_observed_cases),
+            "recall_after_evidence": _fraction(len(observed_cases), len(eligible_observed_cases)),
+        }
+    if thresholds:
+        result["executable_opportunities"] = [
+            threshold
+            | dict(counter)
+            | {
+                "precision": _fraction(counter["true_positive"], counter["alert_supported"]),
+                "recall": _fraction(counter["true_positive"], counter["eligible_positive"]),
+                "false_alerts": counter["alert_supported"] - counter["true_positive"],
+                "missed_cases": counter["eligible_positive"] - counter["true_positive"],
+            }
+            for threshold, counter in zip(thresholds, executable_counts, strict=True)
+        ]
+    return result
 
 
 def paired_worlds(worlds, candidate, baseline, uncertainty):
