@@ -5,6 +5,8 @@ import json
 import math
 import subprocess
 import sys
+from bisect import bisect_left
+from dataclasses import asdict
 from datetime import date, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -16,9 +18,10 @@ import numpy as np
 from sdo._contracts import canonical_json, digest
 from sdo.calendar import CALENDAR_VERSION, CalendarSpec, SessionCalendar
 from sdo.earnings.admission import admit_history
-from sdo.earnings.model import Mechanism, ResponsePolicy
+from sdo.earnings.model import METHOD, Mechanism, ResponsePolicy
 from sdo.earnings.outcomes import measure_outcomes
 from sdo.earnings.plan import ResponsePlan
+from sdo.earnings.qualification import audit_contributions
 from sdo.finance.economics import CompanyHistory, Economy
 from sdo.identity import RunIdentity
 from sdo.information.artifacts import publish_information
@@ -26,6 +29,7 @@ from sdo.information.contracts import InformationModel
 from sdo.information.engine import InformationEngine
 from sdo.market import MarketConfig
 from sdo.market.engine import MarketEngine
+from sdo.rng import SemanticKey, SemanticStream
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from technical_case import request  # noqa: E402
@@ -136,6 +140,52 @@ def acf(panel):
     )
 
 
+class _AuditedRiskMarket(MarketEngine):
+    """Audit each generated risk block before the outcome reducer consumes it."""
+
+    def __init__(self, config, *, response):
+        super().__init__(config, response=response)
+        self._event_receipts = sorted(
+            response.receipts(self.next_index, config.stop_index), key=lambda row: row["index"]
+        )
+        self._event_starts = [row["index"] for row in self._event_receipts]
+        self.checked_risk_rows = 0
+
+    def advance(self, count):
+        block = super().advance(count)
+        first, stop = block.indices.start, block.indices.stop
+        begin = bisect_left(self._event_starts, first - 60)
+        end = bisect_left(self._event_starts, stop)
+        # The risk treatment prices original information efficiently, so only day zero has own mass.
+        receipts = (
+            row
+            | {
+                "applied_lag_start": max(0, first - row["index"]),
+                "applied_lag_stop": min(61, stop - row["index"]),
+                "applied_own": row["original_information"] if row["index"] >= first else 0.0,
+                "pending_own": 0.0,
+            }
+            for row in self._event_receipts[begin:end]
+        )
+        draws = {}
+        for index in block.indices:
+            day = self.calendar.at(index).date.isoformat()
+            key = SemanticKey(
+                self.response.policy.seed, f"{METHOD}:{self.config.world_id}", "risk", "market", day
+            )
+            draws[index] = float(SemanticStream(key).generator.normal(0.0008, 0.008))
+        evidence = audit_contributions(
+            receipts,
+            (asdict(row) for day in block.earnings for row in day),
+            first,
+            stop,
+            mode="risk",
+            risk_draws=draws,
+        )
+        self.checked_risk_rows += evidence["checked_risk_rows"]
+        return block
+
+
 def world(phase, index, root, revision, lock):
     started = perf_counter()
     _, n, sessions, warmup, quarters = PHASES[phase]
@@ -162,7 +212,9 @@ def world(phase, index, root, revision, lock):
     scopes = {}
     for mode in PRIMARY:
         plan = ResponsePlan(config, admission, ResponsePolicy(seeds["response"], mode))
-        records, returns, background = measure_outcomes(plan, MarketEngine(config, response=plan))
+        engine = _AuditedRiskMarket if mode == Mechanism.RISK else MarketEngine
+        market = engine(config, response=plan)
+        records, returns, background = measure_outcomes(plan, market)
         if common_background is not None and not np.array_equal(common_background, background):
             raise RuntimeError("Background innovations changed across treatments")
         common_background = background
@@ -182,6 +234,8 @@ def world(phase, index, root, revision, lock):
             "censored": sum(row["windows"]["60"]["status"] != "AVAILABLE" for row in records),
             "overlap": sum(row["later_or_same_session_own_event_within_60"] for row in records),
         }
+        if mode == Mechanism.RISK:
+            scopes[mode.value]["independently_checked_risk_rows"] = market.checked_risk_rows
     return {
         "protocol": PROTOCOL,
         "phase": phase,

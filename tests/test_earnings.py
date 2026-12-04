@@ -7,6 +7,7 @@ import sys
 from dataclasses import asdict
 from datetime import UTC, date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -212,6 +213,135 @@ def test_independent_attribution_and_private_mechanisms(source, mode):
             assert row["fraction"] == pytest.approx(
                 min(0.85, max(0.2, 0.85 - 0.012 * row["known_session_load"]))
             )
+
+
+def _generated_risk_case(admitted):
+    case = config()
+    plan = ResponsePlan(case, admitted, parameters(Mechanism.RISK))
+    engine = MarketEngine(case, response=plan)
+    first, stop = engine.next_index, case.stop_index
+    receipts = list(plan.receipts(first, stop))
+    rows = [asdict(row) for block in engine.blocks(41) for day in block.earnings for row in day]
+    draws = {}
+    for index in range(first, stop):
+        day = engine.calendar.at(index).date.isoformat()
+        key = SemanticKey(SEED, f"{METHOD}:{WORLD}", "risk", "market", day)
+        draws[index] = float(SemanticStream(key).generator.normal(0.0008, 0.008))
+    return receipts, rows, first, stop, draws
+
+
+@pytest.fixture(scope="module")
+def risk_case(source):
+    return _generated_risk_case(source[1])
+
+
+def test_generated_risk_coverage_includes_only_observed_lags(risk_case):
+    events, rows, first, stop, draws = risk_case
+    result = audit_contributions(events, rows, first, stop, mode="risk", risk_draws=draws)
+    expected = {
+        (event["event_id"], lag)
+        for event in events
+        if event["status"] == "QUALIFIED"
+        for lag in range(1, 61)
+        if first <= event["index"] + lag < stop
+    }
+    assert len(rows) == 980 and result["qualified_events"] == 18
+    assert result["checked_risk_rows"] == len(expected) == 962
+    assert expected == {(row["event_id"], row["lag"]) for row in rows if row["lag"]}
+    assert any(
+        event["status"] == "QUALIFIED"
+        and event["right_censored"]
+        and 1 < event["applied_lag_stop"] < 61
+        and (event["event_id"], 60) not in expected
+        for event in events
+    )
+
+
+@pytest.mark.parametrize(
+    ("mutation", "reason"),
+    [
+        ("all", "missing risk attribution"),
+        ("single", "missing risk attribution"),
+        ("duplicate", "duplicate risk attribution"),
+        ("value", "realized shared risk"),
+        ("listing", "incompatible risk attribution identity"),
+        ("source", "incompatible risk attribution identity"),
+        ("noise", "unrelated mechanism in risk attribution"),
+    ],
+)
+def test_generated_risk_mutations_rejected(risk_case, mutation, reason):
+    events, rows, first, stop, draws = risk_case
+    sample = next(i for i, row in enumerate(rows) if row["risk"] != 0)
+    row = rows[sample]
+    if mutation == "all":
+        change = [item for item in rows if item["lag"] == 0]
+        assert len(rows) - len(change) == 962
+    elif mutation == "single":
+        change = rows[:sample] + rows[sample + 1 :]
+    elif mutation == "duplicate":
+        change = [*rows, row]
+    else:
+        overrides = {
+            "value": {"risk": row["risk"] + 0.001},
+            "listing": {
+                "listing": next(
+                    item["listing"] for item in rows if item["listing"] != row["listing"]
+                )
+            },
+            "source": {"source_ref": "unrelated-release"},
+            "noise": {"noise": 0.001},
+        }
+        change = [*rows[:sample], row | overrides[mutation], *rows[sample + 1 :]]
+    with pytest.raises(ResponseError, match=reason):
+        audit_contributions(events, change, first, stop, mode="risk", risk_draws=draws)
+
+
+def test_generated_zero_score_requires_zero_risk_rows(source, monkeypatch):
+    monkeypatch.setattr("sdo.earnings.plan.score", lambda *inputs: 0.0)
+    events, rows, first, stop, draws = _generated_risk_case(source[1])
+    assert all(row["risk"] == 0 for row in rows)
+    result = audit_contributions(events, rows, first, stop, mode="risk", risk_draws=draws)
+    assert result["qualified_events"] == 18 and result["checked_risk_rows"] == 962
+    without_zero_rows = [row for row in rows if row["lag"] == 0]
+    with pytest.raises(ResponseError, match="missing risk attribution"):
+        audit_contributions(events, without_zero_rows, first, stop, mode="risk", risk_draws=draws)
+
+
+def test_generated_zero_shared_draw_requires_zero_risk_row(source, risk_case, monkeypatch):
+    original = next(row for row in risk_case[1] if row["risk"] != 0)
+    index = original["session_index"]
+    day = config().calendar().at(index).date.isoformat()
+    stream = ResponsePolicy.stream
+
+    def with_zero_draw(policy, world, component, entity, purpose):
+        if component == "risk" and purpose == day:
+            return SimpleNamespace(normal=lambda mean, sd: 0.0)
+        return stream(policy, world, component, entity, purpose)
+
+    monkeypatch.setattr(ResponsePolicy, "stream", with_zero_draw)
+    events, rows, first, stop, draws = _generated_risk_case(source[1])
+    draws[index] = 0.0
+    source_row = next(
+        row
+        for row in rows
+        if row["event_id"] == original["event_id"] and row["session_index"] == index
+    )
+    assert source_row["risk"] == 0.0
+    assert (
+        audit_contributions(events, rows, first, stop, mode="risk", risk_draws=draws)[
+            "checked_risk_rows"
+        ]
+        == 962
+    )
+    with pytest.raises(ResponseError, match="missing risk attribution"):
+        audit_contributions(
+            events,
+            [row for row in rows if row is not source_row],
+            first,
+            stop,
+            mode="risk",
+            risk_draws=draws,
+        )
 
 
 def test_bound_history_and_response_checkpoint_prefix(source):
