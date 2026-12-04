@@ -205,7 +205,7 @@ def test_actual_integrated_isolation(diagnostic, tmp_path):
     result = _worker(
         "probe",
         selected,
-        payload=canonical_json([("read", str(path)) for path in targets]),
+        payload=canonical_json([("read", str(path)) for path in targets.values()]),
     )
     reads = dict(zip(targets, result["results"], strict=True))
     assert list(reads.values()) == ["ALLOWED", *(["DENIED"] * (len(targets) - 1))]

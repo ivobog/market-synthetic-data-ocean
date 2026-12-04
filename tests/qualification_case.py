@@ -85,7 +85,7 @@ def integrated_control(output, *, revision="a" * 40, lock="b" * 64):
                 for native in row["fields"]:
                     value = native[0]
                     number = type(value) in (int, float)
-                    discrete.append([None if number else value, native[1:5], native[7]])
+                    discrete.append([None if number else value, native[1:6], native[7]])
                     if number:
                         numeric.append(value)
     return case, {
