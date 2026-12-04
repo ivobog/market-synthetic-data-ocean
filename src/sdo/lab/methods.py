@@ -124,9 +124,8 @@ def score(view, method, token):
     return _ranking(score_integrated(view, token, native), method, view.receipt.cutoff)
 
 
-def score_worker(root, token, request_json, expected):
-    from ..predictions import _rank_integrated, _research_eligible
-
+def score_worker(root, token, request_json, expected, *, rank_integrated, research_eligible):
+    """Use the fixed ranking callables loaded before the worker's filesystem restriction."""
     opaque(token)
     method = describe(strict_json(request_json))
     method_id = method["id"]
@@ -146,8 +145,8 @@ def score_worker(root, token, request_json, expected):
         "cutoff": data["cutoff"],
     }
     rows = _ranking(
-        _rank_integrated(
-            bound, token, native, _research_eligible(sessions), projection_sha256=expected
+        rank_integrated(
+            bound, token, native, research_eligible(sessions), projection_sha256=expected
         ),
         method,
         data["cutoff"],

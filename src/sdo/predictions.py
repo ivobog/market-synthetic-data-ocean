@@ -496,7 +496,9 @@ def _main():
 
             restrict_to(root)
             started = perf_counter()
-            result = score_worker(root, *args)
+            result = score_worker(
+                root, *args, rank_integrated=_rank_integrated, research_eligible=_research_eligible
+            )
             result["worker_execution_s"] = perf_counter() - started
             sys.stdout.buffer.write(canonical_json(result))
         elif mode == "research":
