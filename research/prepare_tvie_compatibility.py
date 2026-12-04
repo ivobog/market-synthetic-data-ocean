@@ -183,6 +183,7 @@ def run(retained, destination, *, mode, reuse_standard=None):
     if reuse_standard:
         report["prior_standard_dataset"] = reuse_standard
     (destination / f"generation-{mode}.json").write_bytes(canonical_json(report) + b"\n")
+    return report
 
 
 def main():
