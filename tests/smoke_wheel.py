@@ -40,8 +40,10 @@ def main():
             return completed.stdout
 
         run(
-            sys.executable, "-c",
-            "import pathlib, sys, sdo; assert pathlib.Path(sdo.__file__).is_relative_to(sys.prefix)"
+            sys.executable,
+            "-c",
+            "import pathlib, sys, sdo; "
+            "assert pathlib.Path(sdo.__file__).is_relative_to(sys.prefix)",
         )
         assert "doctor" in run(distribution, "--help")
         assert "doctor" in run(*module, "--help")
@@ -57,12 +59,16 @@ def main():
             for entry in group.values()
         )
         here = Path(__file__).resolve().parent
-        probe = run(sys.executable, str(here / "f0_wheel_probe.py"),
-                    str(here / "fixtures/f0_example.json"))
+        probe = run(
+            sys.executable, str(here / "f0_wheel_probe.py"), str(here / "fixtures/f0_example.json")
+        )
         assert "F0_WHEEL_SNAPSHOT" in probe
         print(probe.strip())
-        rich_probe = run(sys.executable, str(here / "f4r_wheel_probe.py"),
-                         str(here / "fixtures/f4r_example.json"))
+        rich_probe = run(
+            sys.executable,
+            str(here / "f4r_wheel_probe.py"),
+            str(here / "fixtures/f4r_example.json"),
+        )
         assert "F4R_WHEEL_SNAPSHOT" in rich_probe
         print(rich_probe.strip())
         technical_probe = run(sys.executable, str(here / "technical_wheel_probe.py"))
@@ -84,6 +90,9 @@ def main():
         compatibility_probe = run(sys.executable, str(here / "compatibility_wheel_probe.py"))
         assert "TVIE_COMPATIBILITY_WHEEL_SMOKE" in compatibility_probe
         print(compatibility_probe.strip())
+        blind = run(sys.executable, str(here / "blinded_wheel_probe.py"))
+        assert "SDO05A_BLINDED_WHEEL_SMOKE" in blind
+        print(blind.strip())
     print("Installed wheel smoke passed with a network guard and core-only environment")
 
 

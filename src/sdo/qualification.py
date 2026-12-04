@@ -48,8 +48,36 @@ PROFILES = MappingProxyType(
         ),
     }
 )
+
+PROFILE_REQUIREMENTS = MappingProxyType(
+    {
+        "FIXTURE": "C01 C02 C03 C04 C05 C06 C07 C08 C09 C10 C11 C12 C13 C14 SMOKE",
+        "ADVERSARIAL": "C01 C02 C03 C04 C05 C06 C07 C08 C09 C10 C11 C12 C13 C14 SMOKE",
+        "MARKET-REF": "C01 C04 C05 C06 C08 C09 C10 C11 C13 C14 S01 S07 S10 WORKLOADS",
+        "MARKET-RICH": "C01 C04 C05 C06 C08 C09 C10 C11 C13 C14 S02_S06 S10 WORKLOADS",
+        "FINANCE": "C01 C03 C07 C08 C09 C13 C14 S09 S10 WORKLOADS",
+        "EARNINGS": "C01 C03 C04 C05 C06 C07 C08 C09 C10 C11 C12 C13 C14 S07 S08 S09 S10 WORKLOADS",
+        "INTEGRATED-TVIE": (
+            "C01 C02 C03 C04 C05 C06 C07 C08 C09 C10 C11 C12 C13 C14 "
+            "S01 S02_S06 S07 S08 S09 S10 WORKLOADS"
+        ),
+        "INVEST-LAB": (
+            "C01 C02 C03 C04 C05 C06 C07 C08 C09 C10 C11 C12 C13 C14 "
+            "S01 S02_S06 S07 S08 S09 S10 WORKLOADS INVEST_LAB"
+        ),
+    }
+)
+INTEGRATED_SHARED_GATES = MappingProxyType({"C12": ("G2", "G3"), "C14": ("G1", "G5")})
 CHECKS = MappingProxyType(
     {
+        "C02": ("G1", "Exact compatibility and actual frozen TVIE consumption"),
+        "C03": ("G2", "Independent journal, statements and disclosed financial values"),
+        "C07": ("G2", "Independent historical, forecast and treated-price observations"),
+        "C09": ("G3", "Causal schedule, report, consensus and observation clocks"),
+        "C12": ("G3", "Event phases, signed contributions, overlap and risk attribution"),
+        "S07": ("G4", "Frozen efficient null confirmation"),
+        "S08": ("G4", "Frozen paired response confirmation"),
+        "S09": ("G4", "Accepted actual and expected financial variability scope"),
         "C01": ("G1", "Strict public records and complete file seals"),
         "C02_HEADERS": ("G1", "Exact TVIE headers and scoped serialization"),
         "C02_TARGET": ("G5", "Actual isolated TVIE import and scoring"),
@@ -695,15 +723,7 @@ def qualify(
                 "reviewer": None,
             }
         )
-    gates = {}
-    precedence = ("FAIL", "BLOCKED", "INCONCLUSIVE", "NOT_RUN", "NOT_APPLICABLE")
-    for gate in ("G1", "G2", "G3", "G4", "G5", "G6"):
-        selected = {row["status"] for row in records if row["gate_id"] == gate and row["required"]}
-        gates[gate] = next(
-            (status for status in precedence if status in selected),
-            "PASS" if selected else "NOT_RUN",
-        )
-    certified = all(row["status"] == "PASS" for row in records if row["required"])
+    gates, certified = verdicts(records, empty="NOT_RUN")
     return {
         "profile_id": profile,
         "scope": scope,
@@ -711,4 +731,114 @@ def qualify(
         "certified": certified,
         "results": records,
         "historical_evidence": provenance or [],
+    }
+
+
+def combined_verdict(statuses, *, empty="NOT_APPLICABLE"):
+    """Return the worst supplied verdict in the established precedence."""
+    statuses = set(statuses)
+    require(statuses <= VERDICTS, "Invalid qualification verdict")
+    precedence = ("FAIL", "BLOCKED", "INCONCLUSIVE", "NOT_RUN", "NOT_APPLICABLE")
+    return next(
+        (status for status in precedence if status in statuses), "PASS" if statuses else empty
+    )
+
+
+def verdicts(records, *, empty="NOT_APPLICABLE"):
+    """Combine only the statuses of required checks, without scoring or promotion."""
+    gates = {
+        gate: combined_verdict(
+            (row["status"] for row in records if row["gate_id"] == gate and row["required"]),
+            empty=empty,
+        )
+        for gate in ("G1", "G2", "G3", "G4", "G5", "G6")
+    }
+    return gates, all(row["status"] == "PASS" for row in records if row["required"])
+
+
+def integrated_results(profile, provenance, executed, *, previous=()):
+    """Report deterministic evidence for its declared artifact and profile scope."""
+    if profile not in PROFILE_REQUIREMENTS:
+        raise ArtifactError("Unknown integrated qualification profile")
+    required = set(PROFILE_REQUIREMENTS[profile].split())
+    known = set(CHECKS) - {"C02_HEADERS", "C02_TARGET", "FINANCIAL_CHAIN"}
+    if set(executed) - known:
+        raise ArtifactError("Unknown integrated check")
+    records = []
+    run_id = new_invocation_id()
+    for key in sorted(known):
+        gate, definition = CHECKS[key]
+        selected = key in required
+        proof = executed.get(key) if selected else None
+        status = proof["status"] if proof else "NOT_RUN" if selected else "NOT_APPLICABLE"
+        require(status in VERDICTS, "Invalid qualification verdict")
+        if proof and status == "PASS":
+            require(
+                proof.get("evidence_path")
+                and proof.get("evidence_digest")
+                and proof.get("oracle_version"),
+                "A passing check requires bound independent evidence",
+            )
+        reason = (
+            proof["reason"]
+            if proof
+            else "Required evidence is outstanding"
+            if selected
+            else "Outside the declared profile scope"
+        )
+        require(status == "PASS" or bool(reason), "Missing qualification reason")
+        record = {
+            "qualification_run_id": run_id,
+            "profile_id": profile,
+            "profile_version": 1,
+            "purpose": provenance["purpose"],
+            "scope": provenance["scope"],
+            "generator_revision": provenance["generator_revision"],
+            "generator_tree": provenance["generator_tree"],
+            "qualification_revision": provenance["qualification_revision"],
+            "qualification_tree": provenance["qualification_tree"],
+            "config_digest": provenance["config_digest"],
+            "input_digests": provenance["input_digests"],
+            "dependency_lock": provenance["dependency_lock"],
+            "platform": platform.platform(),
+            "model_family": provenance["model_family"],
+            "check_id": key,
+            "check_version": 1,
+            "applicable": selected,
+            "required": selected,
+            "metric_definition": definition,
+            "units": (proof or {}).get("units", "typed receipt"),
+            "admissible_domain": (proof or {}).get("domain", "declared fictional model"),
+            "tolerance_or_margin": (proof or {}).get("tolerance"),
+            "reference_source": "SDO Validation Specification v1.0 and accepted amendments",
+            "oracle_version": (proof or {}).get("oracle_version"),
+            "population": provenance["population"],
+            "sampling_unit": "sealed artifact",
+            "seed_manifest": None,
+            "replication_count": None,
+            "support_count": (proof or {}).get("support_count"),
+            "exclusion_reasons": [],
+            "observed_value": (proof or {}).get("observed"),
+            "uncertainty_method": None,
+            "interval": None,
+            "mcse": None,
+            "test_family": None,
+            "status": status,
+            "reason": reason,
+            "evidence_path": (proof or {}).get("evidence_path"),
+            "evidence_digest": (proof or {}).get("evidence_digest"),
+            "reviewer": None,
+        }
+        records.extend(
+            record | {"gate_id": applicable_gate}
+            for applicable_gate in INTEGRATED_SHARED_GATES.get(key, (gate,))
+        )
+    gates, certified = verdicts(records)
+    return {
+        "profile_id": profile,
+        "scope": provenance["scope"],
+        "gates": gates,
+        "certified": certified,
+        "results": records,
+        "historical_evidence": list(previous),
     }
