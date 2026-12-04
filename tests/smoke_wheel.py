@@ -81,6 +81,9 @@ def main():
         earnings_probe = run(sys.executable, str(here / "earnings_wheel_probe.py"))
         assert "EARNINGS_WHEEL_SMOKE" in earnings_probe
         print(earnings_probe.strip())
+        compatibility_probe = run(sys.executable, str(here / "compatibility_wheel_probe.py"))
+        assert "TVIE_COMPATIBILITY_WHEEL_SMOKE" in compatibility_probe
+        print(compatibility_probe.strip())
     print("Installed wheel smoke passed with a network guard and core-only environment")
 
 
