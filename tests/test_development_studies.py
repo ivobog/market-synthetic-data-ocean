@@ -2,6 +2,7 @@
 
 import math
 import os
+from time import perf_counter
 from types import SimpleNamespace
 
 import pytest
@@ -140,7 +141,9 @@ def test_development_isolation_and_wrong_source(native_market, tmp_path):
             _worker("laboratory", root, *args)
         print("SDO06B_ISOLATION BLOCKED native Windows")
         return
+    started = perf_counter()
     result = _worker("laboratory", root, *args)
+    worker_wall = perf_counter() - started
     assert result["rows"] == expected
     with pytest.raises(ArtifactError, match="trusted admission"):
         _worker("laboratory", resealed, *args)
@@ -153,7 +156,17 @@ def test_development_isolation_and_wrong_source(native_market, tmp_path):
     ]
     probe = _worker("probe", root, payload=canonical_json([["read", str(p)] for p in paths]))
     assert probe["results"] == ["ALLOWED"] + ["DENIED"] * 4
-    print("SDO06B_ISOLATION " + canonical_json(probe).decode())
+    print(
+        "SDO06B_ISOLATION "
+        + canonical_json(
+            probe
+            | {
+                "restricted_method_and_read_s": result["worker_execution_s"],
+                "restricted_startup_and_transport_s": worker_wall - result["worker_execution_s"],
+                "scored_rows": len(expected),
+            }
+        ).decode()
+    )
 
 
 def test_published_earnings_is_causal(tmp_path):
@@ -175,15 +188,29 @@ def test_published_earnings_is_causal(tmp_path):
     destination = tmp_path / "projections"
     destination.mkdir()
     result, coverage = prepare_earnings(source, info, destination, [0, 1, 2], REVISION, LOCK)
-    assert coverage[0]["status_counts"].get("EPS_AVAILABLE", 0) == 0
+    assert any(row["status_counts"].get("EPS_AVAILABLE", 0) for row in coverage)
     for root, receipt in result:
         view = open_research(root, receipt, revision=REVISION, lock=LOCK, cutoff=receipt.cutoff)
         for _, clock, rows in view.inputs("b-eps"):
+            if root == result[0][0]:
+                assert dict(rows)["listing:SYN000001:XNYS"][1] == "MISSING"
             for _, cell in rows:
                 if cell[1] == "AVAILABLE":
                     assert cell[0][5][1] <= cell[5] <= clock
                     if cell[0][4]:
                         assert cell[0][5][1] < cell[0][4][2] <= clock
+    if os.name != "nt":
+        method = {"id": "b-r6-revision", "parameters": {}}
+        root, receipt = result[1]
+        view = open_research(root, receipt, revision=REVISION, lock=LOCK, cutoff=receipt.cutoff)
+        token = "2" * 32
+        rows = score(view, describe(method), token)
+        assert rows
+        verdict = _worker(
+            "laboratory", root, token, canonical_json(method).decode(), receipt.projection_sha256
+        )
+        assert verdict["rows"] == rows
+        print("SDO06B_EARNINGS_ISOLATION " + canonical_json({"scored_rows": len(rows)}).decode())
 
 
 def test_executable_positive_classification_is_independent_from_event():
