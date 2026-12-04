@@ -67,6 +67,7 @@ PROFILE_REQUIREMENTS = MappingProxyType(
         ),
     }
 )
+INTEGRATED_SHARED_GATES = MappingProxyType({"C12": ("G2", "G3"), "C14": ("G1", "G5")})
 CHECKS = MappingProxyType(
     {
         "C02": ("G1", "Exact compatibility and actual frozen TVIE consumption"),
@@ -733,16 +734,25 @@ def qualify(
     }
 
 
+def combined_verdict(statuses, *, empty="NOT_APPLICABLE"):
+    """Return the worst supplied verdict in the established precedence."""
+    statuses = set(statuses)
+    require(statuses <= VERDICTS, "Invalid qualification verdict")
+    precedence = ("FAIL", "BLOCKED", "INCONCLUSIVE", "NOT_RUN", "NOT_APPLICABLE")
+    return next(
+        (status for status in precedence if status in statuses), "PASS" if statuses else empty
+    )
+
+
 def verdicts(records, *, empty="NOT_APPLICABLE"):
     """Combine only the statuses of required checks, without scoring or promotion."""
-    gates = {}
-    precedence = ("FAIL", "BLOCKED", "INCONCLUSIVE", "NOT_RUN", "NOT_APPLICABLE")
-    for gate in ("G1", "G2", "G3", "G4", "G5", "G6"):
-        selected = {row["status"] for row in records if row["gate_id"] == gate and row["required"]}
-        gates[gate] = next(
-            (status for status in precedence if status in selected),
-            "PASS" if selected else empty,
+    gates = {
+        gate: combined_verdict(
+            (row["status"] for row in records if row["gate_id"] == gate and row["required"]),
+            empty=empty,
         )
+        for gate in ("G1", "G2", "G3", "G4", "G5", "G6")
+    }
     return gates, all(row["status"] == "PASS" for row in records if row["required"])
 
 
@@ -777,50 +787,51 @@ def integrated_results(profile, provenance, executed, *, previous=()):
             else "Outside the declared profile scope"
         )
         require(status == "PASS" or bool(reason), "Missing qualification reason")
-        records.append(
-            {
-                "qualification_run_id": run_id,
-                "profile_id": profile,
-                "profile_version": 1,
-                "purpose": provenance["purpose"],
-                "scope": provenance["scope"],
-                "generator_revision": provenance["generator_revision"],
-                "generator_tree": provenance["generator_tree"],
-                "qualification_revision": provenance["qualification_revision"],
-                "qualification_tree": provenance["qualification_tree"],
-                "config_digest": provenance["config_digest"],
-                "input_digests": provenance["input_digests"],
-                "dependency_lock": provenance["dependency_lock"],
-                "platform": platform.platform(),
-                "model_family": provenance["model_family"],
-                "check_id": key,
-                "gate_id": gate,
-                "check_version": 1,
-                "applicable": selected,
-                "required": selected,
-                "metric_definition": definition,
-                "units": (proof or {}).get("units", "typed receipt"),
-                "admissible_domain": (proof or {}).get("domain", "declared fictional model"),
-                "tolerance_or_margin": (proof or {}).get("tolerance"),
-                "reference_source": "SDO Validation Specification v1.0 and accepted amendments",
-                "oracle_version": (proof or {}).get("oracle_version"),
-                "population": provenance["population"],
-                "sampling_unit": "sealed artifact",
-                "seed_manifest": None,
-                "replication_count": None,
-                "support_count": (proof or {}).get("support_count"),
-                "exclusion_reasons": [],
-                "observed_value": (proof or {}).get("observed"),
-                "uncertainty_method": None,
-                "interval": None,
-                "mcse": None,
-                "test_family": None,
-                "status": status,
-                "reason": reason,
-                "evidence_path": (proof or {}).get("evidence_path"),
-                "evidence_digest": (proof or {}).get("evidence_digest"),
-                "reviewer": None,
-            }
+        record = {
+            "qualification_run_id": run_id,
+            "profile_id": profile,
+            "profile_version": 1,
+            "purpose": provenance["purpose"],
+            "scope": provenance["scope"],
+            "generator_revision": provenance["generator_revision"],
+            "generator_tree": provenance["generator_tree"],
+            "qualification_revision": provenance["qualification_revision"],
+            "qualification_tree": provenance["qualification_tree"],
+            "config_digest": provenance["config_digest"],
+            "input_digests": provenance["input_digests"],
+            "dependency_lock": provenance["dependency_lock"],
+            "platform": platform.platform(),
+            "model_family": provenance["model_family"],
+            "check_id": key,
+            "check_version": 1,
+            "applicable": selected,
+            "required": selected,
+            "metric_definition": definition,
+            "units": (proof or {}).get("units", "typed receipt"),
+            "admissible_domain": (proof or {}).get("domain", "declared fictional model"),
+            "tolerance_or_margin": (proof or {}).get("tolerance"),
+            "reference_source": "SDO Validation Specification v1.0 and accepted amendments",
+            "oracle_version": (proof or {}).get("oracle_version"),
+            "population": provenance["population"],
+            "sampling_unit": "sealed artifact",
+            "seed_manifest": None,
+            "replication_count": None,
+            "support_count": (proof or {}).get("support_count"),
+            "exclusion_reasons": [],
+            "observed_value": (proof or {}).get("observed"),
+            "uncertainty_method": None,
+            "interval": None,
+            "mcse": None,
+            "test_family": None,
+            "status": status,
+            "reason": reason,
+            "evidence_path": (proof or {}).get("evidence_path"),
+            "evidence_digest": (proof or {}).get("evidence_digest"),
+            "reviewer": None,
+        }
+        records.extend(
+            record | {"gate_id": applicable_gate}
+            for applicable_gate in INTEGRATED_SHARED_GATES.get(key, (gate,))
         )
     gates, certified = verdicts(records)
     return {

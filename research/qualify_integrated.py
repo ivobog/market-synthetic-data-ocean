@@ -14,6 +14,7 @@ from sdo.qualification import (
     PROFILE_REQUIREMENTS,
     check_portfolios,
     check_technical,
+    combined_verdict,
     integrated_results,
     require,
 )
@@ -194,7 +195,7 @@ def assemble(output, evidence_paths):
         "C12": proof(
             main,
             native["response_oracle"],
-            "Actual PEAD signed kernel, execution phase, overlap and source correspondence",
+            "Independent PEAD kernel mass and causal phase, overlap and source correspondence",
             tolerance=numeric,
         ),
     }
@@ -259,13 +260,22 @@ def assemble(output, evidence_paths):
         )
     if tests:
         path, result = tests
+        admission = result.get("admission", {})
+        wheel = result.get("wheel", {})
+        wheel_status = wheel.get("status", "NOT_RUN")
+        if wheel_status == "PASS" and wheel.get("clean_installed_smoke_network_guard") is not True:
+            wheel_status = "INCONCLUSIVE"
         evidence["C14"] = proof(
             path,
-            result["admission"],
-            "Qualified view seal, traversal, unexpected files and no-overwrite checks",
+            {"admission": admission, "offline_wheel": wheel},
+            "Scoped artifact integrity and network-guarded installed-wheel evidence",
+            status=combined_verdict((admission.get("status", "NOT_RUN"), wheel_status)),
             tolerance=exact,
         )
-        evidence["SMOKE"] = proof(path, result["wheel"], "Published core-only offline wheel probe")
+        if wheel:
+            evidence["SMOKE"] = proof(
+                path, wheel, "Published core-only offline wheel probe", status=wheel_status
+            )
     if "performance" in parsed:
         path, result = parsed["performance"]
         evidence["WORKLOADS"] = proof(
@@ -274,8 +284,12 @@ def assemble(output, evidence_paths):
             "Retained scoped failures; final integrated G5 remains with SDO-05B",
             status="FAIL",
         )
+    qualification_revision, qualification_tree = identity()
     for profile in PROFILE_REQUIREMENTS:
-        provenance = dict(control["candidate"])
+        provenance = control["candidate"] | {
+            "qualification_revision": qualification_revision,
+            "qualification_tree": qualification_tree,
+        }
         selected = dict(evidence)
         if profile in {"MARKET-REF", "MARKET-RICH", "FINANCE", "EARNINGS"}:
             # Component acceptances keep their original model and scope.
