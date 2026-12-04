@@ -68,7 +68,7 @@ def mutations(item, output):
     header = rows[0]
     index = {name: i for i, name in enumerate(header)}
     amount = index["Total revenue, Trailing 12 months"]
-    shares = index["Shares outstanding"]
+    shares = index["Total common shares outstanding"]
     rate = index["Operating margin %, Trailing 12 months"]
     currency = index["Total revenue, Trailing 12 months - Currency"]
     changed = {}
