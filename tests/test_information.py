@@ -14,6 +14,7 @@ from sdo.artifacts import ArtifactError
 from sdo.calendar import CALENDAR_VERSION, CalendarSpec, SessionCalendar
 from sdo.finance import economics
 from sdo.finance.economics import AnnualRevenue, CompanyHistory, Economy, Innovation
+from sdo.finance.history import CompanyInput, HistoryRequest, publish_histories
 from sdo.finance.model import stamp
 from sdo.finance.observations import ClosingQuote
 from sdo.identity import RunIdentity
@@ -311,6 +312,21 @@ def test_replay_partitions_entity_insertion_and_12_24_prefix(calendar):
     forward = engine(calendar, large, extra)
     forward.advance(AT)
     assert right.checkpoint() == forward.checkpoint()
+
+
+def test_sealed_financial_history_reuses_identical_information(calendar, tmp_path):
+    source = history()
+    request = HistoryRequest(source.config, (CompanyInput(ISSUER, source.sector),), 6)
+    lock, revision = IDENTITY.dependency_lock_sha256, IDENTITY.generator_revision
+    path = publish_histories(tmp_path, request, revision, lock)
+    cold, reused = engine(calendar, source), engine(calendar)
+    reused.add_sealed_history(path, request, revision, lock)
+    for item in (cold, reused):
+        item.advance(AT)
+    assert cold.checkpoint() == reused.checkpoint()
+    assert as_of(cold, ISSUER, AT) == as_of(reused, ISSUER, AT)
+    with pytest.raises(ArtifactError):
+        engine(calendar).add_sealed_history(path, replace(request, quarters=7), revision, lock)
 
 
 def test_distress_notice_preserves_history_and_withholds_at_arrival(calendar, monkeypatch):

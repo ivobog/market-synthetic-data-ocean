@@ -8,8 +8,9 @@ from time import perf_counter
 
 from .._contracts import canonical_json, digest, strict_json
 from ..finance.economics import AnnualRevenue, CompanyHistory
-from ..finance.ledger import JOURNAL
-from ..finance.model import BASIS, stamp, time_from_record, utc
+from ..finance.history import QUARTER_TABLE, iter_history_records
+from ..finance.ledger import JOURNAL, OPENING, STATEMENT
+from ..finance.model import BASIS, FiscalQuarter, stamp, time_from_record, utc
 from ..finance.observations import DisclosedQuarter, DistressNotice, KnownShares
 from .contracts import (
     FORECAST_BASIS,
@@ -48,10 +49,11 @@ def _clock(day, hour=0):
 
 @dataclass(frozen=True, slots=True)
 class FiscalSource:
-    period: object
-    late_basis: LateBasis | None
+    period: FiscalQuarter
+    late_basis: LateBasis
     statement_bytes: bytes | None
     journal: tuple[bytes, ...]
+    distress_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,18 +96,80 @@ class InformationEngine:
 
     def add_history(self, history, *, changes=(), actual_times=None):
         """Add one immutable economic history. Optional time overrides are evaluator inputs."""
-        if self.cutoff is not None:
-            raise InformationError("Register the fixed population before processing")
         if type(history) is not CompanyHistory or history.config.world != self.model.world:
             raise InformationError("Incompatible private fiscal history")
-        if history.issuer in self.issuers or not history.results:
+        posted = defaultdict(list)
+        for table, row in history.ledger.canonical_records():
+            if table == JOURNAL:
+                posted[strict_json(row)["period"]].append(row)
+        active = []
+        for outcome in history.results:
+            if outcome.status != "CENSORED":
+                plan = outcome.plan
+                basis = LateBasis(plan.planned_revenue, plan.state.gross_margin, plan.opex_ratio)
+                active.append(
+                    FiscalSource(
+                        outcome.period,
+                        basis,
+                        outcome.statement_bytes,
+                        tuple(posted[outcome.period.id]),
+                        outcome.distress_at,
+                    )
+                )
+        self._register(
+            history.issuer,
+            history.config.origin,
+            history.opening.shares,
+            active,
+            changes,
+            actual_times,
+        )
+
+    def add_sealed_history(self, path, request, revision, lock):
+        """Re-admit exact history identity and project qualified inputs without regeneration."""
+        if request.model.world != self.model.world:
+            raise InformationError("Incompatible archived economic world")
+        origin = request.model.origin
+        for (_, issuer), records in iter_history_records(path, request, revision, lock):
+            posted, statements, periods = defaultdict(list), {}, []
+            shares = None
+            for table, row in records:
+                if table == JOURNAL:
+                    posted[row["period"]].append(canonical_json(row))
+                elif table == STATEMENT:
+                    statements[row["period"]] = canonical_json(row)
+                elif table == OPENING and row["period"] == origin.isoformat():
+                    shares = row["outstanding_shares"]
+                elif table == QUARTER_TABLE and row["status"] != "CENSORED":
+                    periods.append(row)
+            active = []
+            for row in periods:
+                plan, period_id = row["plan"], row["period"]
+                period = quarter(date.fromisoformat(period_id))
+                basis = LateBasis(
+                    plan["planned_revenue"], plan["state"]["gross_margin"], plan["opex_ratio"]
+                )
+                active.append(
+                    FiscalSource(
+                        period,
+                        basis,
+                        statements.get(period_id),
+                        tuple(posted[period_id]),
+                        time_from_record(row["distress_at"]) if row["distress_at"] else None,
+                    )
+                )
+            self._register(issuer, origin, shares, active, (), None)
+
+    def _register(self, issuer, start, shares, sources, changes, actual_times):
+        if self.cutoff is not None:
+            raise InformationError("Register the fixed population before processing")
+        if issuer in self.issuers or not sources:
             raise InformationError("Duplicate issuer or empty history")
-        issuer = history.issuer
-        origin = _clock(history.config.origin)
+        origin = _clock(start)
         share = KnownShares(
             self.model.world,
             issuer,
-            history.opening.shares,
+            shares,
             origin,
             origin,
             f"shares:{issuer}:opening",
@@ -117,31 +181,17 @@ class InformationEngine:
             if type(change) is not ScheduleChange or change.issuer != issuer:
                 raise InformationError("Schedule change conflicts with issuer")
             changes_by_period[change.target].append(change)
-        outcomes = history.results
-        future = quarter(outcomes[-1].period.end)
-        known_targets = {item.period.start for item in outcomes} | {future.start}
+        future = quarter(sources[-1].period.end)
+        known_targets = {item.period.start for item in sources} | {future.start}
         if set(overrides) - known_targets or set(changes_by_period) - known_targets:
             raise InformationError("Schedule metadata targets an unknown quarter")
-        posted = defaultdict(list)
-        for table, row in history.ledger.canonical_records():
-            if table == JOURNAL:
-                payload = strict_json(row)
-                posted[payload["period"]].append(row)
         self.issuers[issuer] = state
         self._add("opening_shares", issuer, origin, "opening")
-        for outcome in (*outcomes, None):
-            if outcome is None:
-                self._register_period(issuer, future, None, changes_by_period, overrides)
-                continue
-            period = outcome.period
-            if outcome.status == "CENSORED":
-                continue
-            plan = outcome.plan
-            basis = LateBasis(plan.planned_revenue, plan.state.gross_margin, plan.opex_ratio)
-            source = FiscalSource(period, basis, outcome.statement_bytes, tuple(posted[period.id]))
+        for source in sources:
+            period = source.period
             self._register_period(issuer, period, source, changes_by_period, overrides)
-            if outcome.status == "DISTRESSED":
-                at = outcome.distress_at
+            if source.distress_at is not None:
+                at = source.distress_at
                 notice = DistressNotice(
                     self.model.world,
                     issuer,
@@ -151,6 +201,8 @@ class InformationEngine:
                 )
                 self._add("distress", issuer, notice.available_at, period.id, notice)
                 break
+        else:
+            self._register_period(issuer, future, None, changes_by_period, overrides)
 
     def _register_period(self, issuer, period, source, changes, overrides):
         start, target = _clock(period.start), period.id
