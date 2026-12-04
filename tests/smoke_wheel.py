@@ -94,6 +94,9 @@ def main():
         assert "SDO05A_BLINDED_WHEEL_SMOKE" in blind
         assert "SDO05B_RESEARCH_WHEEL_SMOKE" in blind
         print(blind.strip())
+        lab = run(sys.executable, str(here / "lab_wheel_probe.py"))
+        assert "SDO06A_LAB_WHEEL_SMOKE" in lab
+        print(lab.strip())
     print("Installed wheel smoke passed with a network guard and core-only environment")
 
 

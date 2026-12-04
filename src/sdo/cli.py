@@ -91,11 +91,17 @@ def main(argv=None):
     doctor = commands.add_parser("doctor", help="Check the local SDO installation")
     doctor.add_argument("--json", action="store_true", help="Print a machine-readable report")
     from .core_cli import dispatch, register
+    from .lab.cli import dispatch as lab_dispatch
+    from .lab.cli import register as register_lab
 
     register(commands)
+    register_lab(commands)
     options = parser.parse_args(argv)
     if options.command != "doctor":
         try:
+            if options.command == "lab":
+                print(json.dumps(lab_dispatch(options), indent=2, sort_keys=True))
+                return 0
             return dispatch(options)
         except (ValueError, OSError, RuntimeError) as exc:
             parser.exit(2, f"sdo: {exc}\n")

@@ -489,6 +489,16 @@ def _main():
         elif mode == "integrated":
             restrict_to(root)
             sys.stdout.buffer.write(canonical_json(score_integrated(root, *args)))
+        elif mode == "laboratory":
+            from time import perf_counter
+
+            from .lab.methods import score_worker
+
+            restrict_to(root)
+            started = perf_counter()
+            result = score_worker(root, *args)
+            result["worker_execution_s"] = perf_counter() - started
+            sys.stdout.buffer.write(canonical_json(result))
         elif mode == "research":
             restrict_to(root)
             sys.stdout.buffer.write(canonical_json(_score_projection(root, *args)))
