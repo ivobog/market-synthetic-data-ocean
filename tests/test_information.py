@@ -5,6 +5,7 @@ import subprocess
 import sys
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from hashlib import sha256
 
 import pytest
 from technical_case import config as technical_config
@@ -15,10 +16,11 @@ from sdo.calendar import CALENDAR_VERSION, CalendarSpec, SessionCalendar
 from sdo.finance import economics
 from sdo.finance.economics import AnnualRevenue, CompanyHistory, Economy, Innovation
 from sdo.finance.history import CompanyInput, HistoryRequest, publish_histories
-from sdo.finance.model import stamp
+from sdo.finance.model import stamp, time_from_record
 from sdo.finance.observations import ClosingQuote
 from sdo.identity import RunIdentity
 from sdo.information.artifacts import (
+    MANIFEST,
     handoff_information,
     publish_information,
     validate_public_record,
@@ -36,6 +38,7 @@ from sdo.information.estimates import consensus, surprise
 from sdo.information.observations import as_of, observation_clocks
 from sdo.information.qualification import audit_expected, audit_tape
 from sdo.information.scheduling import ScheduleChange, event_clock, ordinary_announcement
+from sdo.public_data import seal_manifest
 
 WORLD = "world:SYNTECH"
 ISSUER = "issuer:SYN000001"
@@ -423,3 +426,129 @@ def test_information_handoff_denies_truth_and_actual_isolation(calendar, tmp_pat
     )
     assert json.loads(result.stdout)["truth"] == "DENIED"
     print("INFORMATION_ISOLATION " + result.stdout.strip())
+
+
+def _reseal_information(public, table, mutate):
+    path = f"native/information/{table}.jsonl"
+    rows = [json.loads(line) for line in (public / path).read_bytes().splitlines()]
+    mutate(rows)
+    payload = b"".join(canonical_json(row) + b"\n" for row in rows)
+    (public / path).write_bytes(payload)
+    manifest_path = public / MANIFEST
+    manifest = json.loads(manifest_path.read_bytes())
+    manifest.pop("manifest_sha256")
+    entry = next(row for row in manifest["files"] if row["path"] == path)
+    entry.update(size=len(payload), sha256=sha256(payload).hexdigest(), records=len(rows))
+    manifest_path.write_bytes(seal_manifest(manifest))
+
+
+@pytest.mark.parametrize(
+    ("actual", "phase", "affected", "execute"),
+    [
+        ("2021-03-15T13:00:00Z", "before_open", "2021-03-15", "2021-03-15T13:30:00Z"),
+        ("2021-03-12T21:30:00Z", "after_close", "2021-03-15", "2021-03-15T13:30:00Z"),
+        ("2024-07-03T17:30:00Z", "after_close", "2024-07-05", "2024-07-05T13:30:00Z"),
+        ("2024-11-29T18:30:00Z", "after_close", "2024-12-02", "2024-12-02T14:30:00Z"),
+    ],
+)
+def test_public_admission_qualified_execution_across_session_boundaries(
+    calendar, tmp_path, actual, phase, affected, execute
+):
+    when = time_from_record(actual)
+    subject = engine(calendar, history(quarters=1), actual_times={ORIGIN: when})
+    subject.advance(when)
+    (row,) = select(subject.public_rows(when), "release")
+    assert (row["phase"], row["first_affected_session"], row["executable_not_before"]) == (
+        phase,
+        affected,
+        execute,
+    )
+    assert row["planned_at"] != actual
+    source = publish_information(tmp_path, IDENTITY, subject, when)
+    manifest = verify_information(source / "public")
+    target = handoff_information(source, tmp_path)
+    for entry in manifest["files"]:
+        assert (target / entry["path"]).read_bytes() == (
+            source / "public" / entry["path"]
+        ).read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("case", "error"),
+    [
+        ("same_day", "first_affected_session"),
+        ("affected", "first_affected_session"),
+        ("phase", "release phase"),
+        ("executable", "executable_not_before"),
+        ("observed", "publication clocks"),
+        ("intraday", "Unqualified public release clock"),
+        ("missing_report", "public report source"),
+        ("foreign_report", "public report source"),
+        ("future_report", "public report source"),
+        ("wrong_consensus", "frozen release consensus"),
+        ("non_strict_consensus", "frozen release consensus"),
+        ("missing_guidance", "public guidance source"),
+        ("future_guidance", "public guidance source"),
+        ("future_surprise", "public surprise source"),
+        ("wrong_surprise", "release surprise"),
+        ("revision_time", "revision target or publication clock"),
+    ],
+)
+def test_public_admission_and_handoff_reject_resealed_release_mutations(
+    calendar, tmp_path, case, error
+):
+    other = "issuer:SYN000002"
+    subject = engine(calendar, history(), history(other))
+    subject.advance(AT)
+    rows = subject.public_rows(AT)
+    release = next(
+        row for row in select(rows, "release", ORIGIN.isoformat()) if row["issuer_id"] == ISSUER
+    )
+    assert release["actual_at"] == "2020-05-07T20:30:00Z" and release["phase"] == "after_close"
+    later = stamp(time_from_record(release["public_at"]) + timedelta(minutes=1))
+    edits = {
+        "same_day": {
+            "first_affected_session": "2020-05-07",
+            "executable_not_before": "2020-05-07T13:30:00Z",
+        },
+        "affected": {"first_affected_session": "2020-05-11"},
+        "phase": {"phase": "before_open"},
+        "executable": {"executable_not_before": "2020-05-08T13:30:01Z"},
+        "observed": {"observed_at": later},
+        "intraday": {"actual_at": "2020-05-07T18:00:00Z"},
+        "missing_report": {"report_ref": f"report:{ISSUER}:2020-01-01:missing"},
+        "foreign_report": {"report_ref": f"report:{other}:2020-01-01:initial"},
+        "wrong_consensus": {"consensus_refs": release["consensus_refs"][:3]},
+        "missing_guidance": {"guidance_refs": [f"guidance:{ISSUER}:2020-01-01:missing"]},
+    }
+    table, ref, change = "release", release["record_id"], edits.get(case)
+    if case == "future_report":
+        table, ref, change = "report", release["report_ref"], {"public_at": later}
+    if case == "non_strict_consensus":
+        table, ref, change = "consensus", release["consensus_refs"][0], {"strictly_earlier": False}
+    if case == "future_guidance":
+        table, ref, change = "guidance", release["guidance_refs"][0], {"public_at": later}
+    if case in ("future_surprise", "wrong_surprise"):
+        table, ref = "surprise", release["surprise_refs"][0]
+        change = (
+            {"public_at": later}
+            if case == "future_surprise"
+            else {"actual_ref": release["guidance_refs"][0]}
+        )
+    if case == "revision_time":
+        revision = select(rows, "revision")[0]
+        table, ref, change = (
+            "revision",
+            revision["record_id"],
+            {"public_at": stamp(time_from_record(revision["public_at"]) + timedelta(minutes=1))},
+        )
+    source = publish_information(tmp_path, IDENTITY, subject, AT)
+    _reseal_information(
+        source / "public",
+        table,
+        lambda records: next(row for row in records if row["record_id"] == ref).update(change),
+    )
+    with pytest.raises(ArtifactError, match=error):
+        verify_information(source / "public")
+    with pytest.raises(ArtifactError, match=error):
+        handoff_information(source, tmp_path)

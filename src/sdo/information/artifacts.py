@@ -5,8 +5,10 @@ import re
 import shutil
 from collections import Counter
 from datetime import UTC, date, datetime, time, timedelta
+from functools import cache
 from pathlib import Path
 from tempfile import mkdtemp
+from typing import NamedTuple
 
 from .._contracts import canonical_json, fields, integer, strict_json
 from ..artifacts import (
@@ -18,11 +20,14 @@ from ..artifacts import (
     _directory,
     _verify_files,
 )
+from ..calendar import CALENDAR_VERSION, FIRST_DATE, LAST_DATE, CalendarSpec, SessionCalendar
 from ..finance.model import BASIS, company, identifier, stamp, time_from_record
 from ..identity import new_invocation_id
 from ..public_data import json_rows, safe_text, seal_manifest
-from .contracts import METHOD, finite, quarter
+from .contracts import FORECAST_BASIS, METHOD, UNITS, finite, quarter
+from .estimates import CONSENSUS_METHOD
 from .observations import as_of
+from .scheduling import event_clock, revision_time
 
 CONTRACT = "sdo-published-information-v1"
 MANIFEST = "dataset_manifest.json"
@@ -92,6 +97,32 @@ REPORT_COMPONENTS = {
     ),
     "shares": "opening outstanding share_days period_days weighted_average",
 }
+_EARNINGS_METRICS = ("revenue", "basic_eps")
+_EVENT_FIELDS = {
+    "release": SCHEMAS["release"],
+    "schedule": "target planned_at",
+    "report": "target period_end_exclusive report_type basis income",
+    "consensus": (
+        "target metric cutoff strictly_earlier basis currency unit aggregation forecast_refs"
+    ),
+    "guidance": "target report_ref basis accounting_basis currency",
+    "surprise": (
+        "release_ref target metric signal_kind actual_ref consensus_ref basis currency unit"
+    ),
+    "revision": "target guidance_ref classification basis previous_refs forecast_refs analyst_ids",
+}
+_EVENT_FIELDS = {kind: tuple(names.split()) for kind, names in _EVENT_FIELDS.items()}
+
+
+class _ForecastSource(NamedTuple):
+    target: str
+    basis: str
+    currency: str
+    accounting_basis: str
+    withdrawn: bool
+    analyst: str
+    supersedes: str | None
+    revision_sources: tuple
 
 
 def public_information_path(path):
@@ -329,6 +360,202 @@ def publish_information(root, identity, engine, cutoff, *, quotes=None, include_
         return output.publish()
 
 
+@cache
+def _release_calendar():
+    # The public v1 calendar identity uses the canonical XNYS regular schedule.
+    return SessionCalendar(
+        CalendarSpec("XNYS", date(2023, 11, 22), FIRST_DATE, LAST_DATE, CALENDAR_VERSION)
+    )
+
+
+def _event_source(ids, tables, owner, kind, ref):
+    source = tables[kind].get(ref)
+    origin = ids[owner]
+    if source is None or ids[ref][1:] != origin[1:] or ids[ref][0] > origin[0]:
+        raise ArtifactError(f"Inadmissible public {kind} source for {owner}")
+    return source, ids[ref][0]
+
+
+def _event_refs(value, label):
+    if type(value) is not list or any(type(ref) is not str for ref in value):
+        raise ArtifactError(f"Invalid public {label} references")
+    if len(set(value)) != len(value):
+        raise ArtifactError(f"Duplicate public {label} references")
+    return value
+
+
+def _release_clock(calendar, row, when):
+    try:
+        actual = time_from_record(row["actual_at"])
+        observed = time_from_record(row["observed_at"])
+        expected = event_clock(calendar, actual)
+    except ValueError as exc:
+        raise ArtifactError("Unqualified public release clock") from exc
+    if actual != when or observed != actual:
+        raise ArtifactError("Inconsistent public release publication clocks")
+    for key, value in expected.items():
+        if row[key] != value:
+            raise ArtifactError(f"Incorrect public release {key}")
+    return actual
+
+
+def _frozen_sources(ids, tables, rid, row, target, following, when):
+    refs = _event_refs(row["consensus_refs"], "release consensus")
+    frozen = {}
+    for ref in refs:
+        value, published = _event_source(ids, tables, rid, "consensus", ref)
+        metric = value["metric"]
+        scope = (value["target"], metric)
+        if (
+            published != when
+            or value["cutoff"] != row["actual_at"]
+            or value["strictly_earlier"] is not True
+            or scope in frozen
+            or metric not in _EARNINGS_METRICS
+            or (value["basis"], value["currency"], value["unit"], value["aggregation"])
+            != (FORECAST_BASIS, "USD", UNITS[metric], CONSENSUS_METHOD)
+        ):
+            raise ArtifactError("Incompatible frozen release consensus")
+        analysts = set()
+        for forecast_ref in _event_refs(value["forecast_refs"], "frozen forecast"):
+            source, at = _event_source(ids, tables, ref, "forecast", forecast_ref)
+            if (
+                at >= when
+                or source.withdrawn is not False
+                or source.analyst in analysts
+                or (source.target, source.basis, source.currency, source.accounting_basis)
+                != (value["target"], FORECAST_BASIS, "USD", BASIS)
+            ):
+                raise ArtifactError("Incompatible forecast in frozen release consensus")
+            analysts.add(source.analyst)
+        frozen[scope] = ref
+    if frozen.keys() != {
+        (period, metric) for period in (target, following) for metric in _EARNINGS_METRICS
+    }:
+        raise ArtifactError("Incomplete frozen release consensus")
+    return frozen
+
+
+def _verify_release(ids, tables, calendar, rid, row):
+    when = _release_clock(calendar, row, ids[rid][0])
+    report_ref, target = row["report_ref"], row["target"]
+    report, reported = _event_source(ids, tables, rid, "report", report_ref)
+    if (
+        reported != when
+        or report["target"] != target
+        or report["report_type"] != "quarterly"
+        or (row["event_type"], row["basis"], row["status"])
+        != ("QUARTERLY_EARNINGS", report["basis"], "AVAILABLE")
+    ):
+        raise ArtifactError("Incompatible release report or publication clock")
+    schedule, known = _event_source(ids, tables, rid, "schedule", row["schedule_ref"])
+    if known >= when or (schedule["target"], schedule["planned_at"]) != (target, row["planned_at"]):
+        raise ArtifactError("Incompatible or nonprospective release schedule")
+
+    following = report["period_end_exclusive"]
+    frozen = _frozen_sources(ids, tables, rid, row, target, following, when)
+    guides = _event_refs(row["guidance_refs"], "release guidance")
+    positive_sales = report["income"]["revenue"] > 0
+    if len(guides) > 1 or (guides and not positive_sales):
+        raise ArtifactError("Incompatible guidance count for public release")
+    for ref in guides:
+        guide, published = _event_source(ids, tables, rid, "guidance", ref)
+        if (
+            published != when
+            or (guide["report_ref"], guide["target"]) != (report_ref, following)
+            or (guide["basis"], guide["accounting_basis"], guide["currency"])
+            != (FORECAST_BASIS, report["basis"], "USD")
+        ):
+            raise ArtifactError("Incompatible release guidance or publication clock")
+
+    surprises = _event_refs(row["surprise_refs"], "release surprise")
+    applicable = {"ACTUAL": (target, report_ref)}
+    if guides:
+        applicable["GUIDANCE"] = (following, guides[0])
+    covered = set()
+    for ref in surprises:
+        surprise, published = _event_source(ids, tables, rid, "surprise", ref)
+        role, metric = surprise["signal_kind"], surprise["metric"]
+        if role not in applicable or metric not in _EARNINGS_METRICS or (role, metric) in covered:
+            raise ArtifactError("Incompatible release surprise kind or metric")
+        period, actual_ref = applicable[role]
+        if (
+            published != when
+            or (surprise["release_ref"], surprise["actual_ref"], surprise["target"])
+            != (rid, actual_ref, period)
+            or surprise["consensus_ref"] != frozen[period, metric]
+            or (surprise["basis"], surprise["currency"], surprise["unit"])
+            != (FORECAST_BASIS, "USD", UNITS[metric])
+        ):
+            raise ArtifactError("Incompatible release surprise or publication clock")
+        covered.add((role, metric))
+    required = {("ACTUAL", "basic_eps")}
+    if positive_sales:
+        required.add(("ACTUAL", "revenue"))
+    if guides:
+        required.update(("GUIDANCE", metric) for metric in _EARNINGS_METRICS)
+    if required != covered:
+        raise ArtifactError("Incompatible public release surprise coverage")
+    return when, (report_ref,), frozen.values(), guides, surprises
+
+
+def _verify_revisions(ids, tables, calendar, guide_released):
+    for rid, row in tables["revision"].items():
+        guide_ref = row["guidance_ref"]
+        guide, _ = _event_source(ids, tables, rid, "guidance", guide_ref)
+        when, released = ids[rid][0], guide_released[guide_ref]
+        try:
+            expected = revision_time(calendar, released)
+        except ValueError as exc:
+            raise ArtifactError("Unqualified public revision clock") from exc
+        if when != expected or (row["target"], row["basis"], row["classification"]) != (
+            guide["target"],
+            guide["basis"],
+            "GUIDANCE_REPROCESSING",
+        ):
+            raise ArtifactError("Incompatible revision target or publication clock")
+        previous = _event_refs(row["previous_refs"], "revision previous forecast")
+        revised = _event_refs(row["forecast_refs"], "revision forecast")
+        analysts = _event_refs(row["analyst_ids"], "revision analyst")
+        if not previous or len(previous) != len(revised) or len(previous) != len(analysts):
+            raise ArtifactError("Incomplete public revision panel")
+        for old_ref, new_ref, analyst in zip(previous, revised, analysts, strict=True):
+            old, older = _event_source(ids, tables, rid, "forecast", old_ref)
+            new, newer = _event_source(ids, tables, rid, "forecast", new_ref)
+            if (
+                older >= released
+                or newer != when
+                or new.supersedes != old_ref
+                or new.revision_sources != (old_ref, guide_ref)
+                or any(
+                    (v.target, v.basis, v.currency, v.accounting_basis, v.analyst, v.withdrawn)
+                    != (guide["target"], guide["basis"], "USD", BASIS, analyst, False)
+                    for v in (old, new)
+                )
+            ):
+                raise ArtifactError("Incompatible revision forecast or publication clock")
+
+
+def _verify_events(ids, tables):
+    kinds = ("report", "consensus", "guidance", "surprise")
+    unlinked = {kind: set(tables[kind]) for kind in kinds}
+    guide_released = {}
+    if not (tables["release"] or any(unlinked.values()) or tables["revision"]):
+        return
+    calendar = _release_calendar()
+    for rid, row in tables["release"].items():
+        when, *links = _verify_release(ids, tables, calendar, rid, row)
+        for kind, refs in zip(kinds, links, strict=True):
+            for ref in refs:
+                if ref not in unlinked[kind]:
+                    raise ArtifactError(f"Repeated public release {kind} reference")
+                unlinked[kind].remove(ref)
+        guide_released.update((ref, when) for ref in row["guidance_refs"])
+    if any(unlinked.values()):
+        raise ArtifactError("Unlinked public release event records")
+    _verify_revisions(ids, tables, calendar, guide_released)
+
+
 def verify_information(public):
     """Verify seal, records, allowed paths and cross-record source-clock admission."""
     root = _directory(public)
@@ -370,6 +597,7 @@ def verify_information(public):
         raise ArtifactError("Expected sorted published information paths")
     _verify_files(root, file_entries, ignored=MANIFEST)
     ids, relationships = {}, []
+    tables = {kind: {} for kind in (*_EVENT_FIELDS, "forecast")}
     for entry in row["files"]:
         kind = PATHS[entry["path"]]
         count = 0
@@ -380,6 +608,19 @@ def verify_information(public):
             if when > cutoff or rid in ids:
                 raise ArtifactError("Future or duplicate public information record")
             ids[rid] = (when, item["issuer_id"], item["world_id"])
+            if kind in _EVENT_FIELDS:
+                tables[kind][rid] = {key: item[key] for key in _EVENT_FIELDS[kind]}
+            elif kind == "forecast":
+                tables[kind][rid] = _ForecastSource(
+                    item["target"],
+                    item["basis"],
+                    item["currency"],
+                    item["accounting_basis"],
+                    item["withdrawn"],
+                    item["analyst_id"],
+                    item["supersedes"],
+                    tuple(item["source_refs"]) if item["supersedes"] is not None else (),
+                )
             if kind in ("forecast", "consensus"):
                 limit = time_from_record(
                     item["issued_at"] if kind == "forecast" else item["cutoff"]
@@ -398,6 +639,7 @@ def verify_information(public):
             or (strict and ids[ref][0] == upper)
         ):
             raise ArtifactError("Inadmissible public forecast source clock")
+    _verify_events(ids, tables)
     return row
 
 
