@@ -51,7 +51,7 @@ def prepare(root, protocol_id, view, revision, lock):
     return {"root": str(path), "receipt": asdict(receipt)}
 
 
-def _design(protocol, datasets, mode):
+def _design(protocol, datasets):
     worlds = [asset["world"] for asset in datasets]
     need(
         len(set(worlds)) == len(worlds) <= protocol["replications"]["count"],
@@ -59,32 +59,17 @@ def _design(protocol, datasets, mode):
     )
     truth_ids = [asset["outcomes"]["manifest_sha256"] for asset in datasets]
     need(len(set(truth_ids)) == len(worlds), "Duplicate native outcome identity across worlds")
-    scope = protocol["scope"]
     for dataset in datasets:
-        designation = dataset["designation"]
         need(dataset["model"] in protocol["models"], "Model outside the frozen protocol")
         need(
-            (scope == "confirmatory" and designation == "holdout")
-            or (scope != "confirmatory" and designation != "holdout"),
+            dataset["designation"] != "holdout",
             "Incompatible development or holdout designation",
         )
-        if designation == "holdout":
-            need(
-                mode == "linux-landlock"
-                and protocol["purpose"] == "research"
-                and not dataset["limitations"],
-                "Holdout requires restricted scoring and an upstream qualification scope",
-            )
         checks = dataset["qualification"]["checks"]
         need(
             all(checks.get(k) == "PASS" for k in protocol["required_checks"]),
             "Dataset does not support the protocol's required scope",
         )
-        if scope == "confirmatory":
-            need(
-                all(checks.get(f"G{i}") == "PASS" for i in range(1, 6)),
-                "Confirmatory scope requires upstream scoped PASS",
-            )
 
 
 def _step_path(root, token):
@@ -155,6 +140,14 @@ def execute(root, protocol_id, dataset_ids, revision, lock, *, illustrative=Fals
 
     wall = time.perf_counter()
     protocol, identity = read(child(root, "protocols") / key(protocol_id), "protocol")
+    if protocol["scope"] == "confirmatory":
+        return {
+            "status": "BLOCKED",
+            "reason": (
+                "Confirmatory execution requires independently qualified "
+                "evidence-bound holdout admission"
+            ),
+        }
     need(
         (identity.generator_revision, identity.dependency_lock_sha256) == (revision, lock),
         "Incompatible frozen protocol revision or lock",
@@ -168,9 +161,7 @@ def execute(root, protocol_id, dataset_ids, revision, lock, *, illustrative=Fals
         need(meta.dependency_lock_sha256 == lock, "Incompatible registered dataset lock")
         sources.append((identifier, data, meta.config_sha256))
     mode = "trusted-illustrative" if illustrative else "linux-landlock"
-    _design(protocol, [data for _, data, _ in sources], mode)
-    if protocol["scope"] == "confirmatory":
-        need(len(sources) == protocol["replications"]["count"], "Incomplete frozen holdout roster")
+    _design(protocol, [data for _, data, _ in sources])
     if any(item["id"] == "tvie-frozen" for item in protocol["methods"]):
         return {
             "status": "BLOCKED",

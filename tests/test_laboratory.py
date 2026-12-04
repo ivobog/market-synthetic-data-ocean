@@ -12,7 +12,7 @@ from sdo._contracts import canonical_json
 from sdo.artifacts import ArtifactError
 from sdo.compatibility.research import PROJECTION, ResearchView, open_research
 from sdo.isolation import IsolationUnavailable
-from sdo.lab import outcomes
+from sdo.lab import outcomes, runner
 from sdo.lab.contracts import read, receipt_from, register_dataset, register_protocol
 from sdo.lab.methods import describe, score, score_worker
 from sdo.lab.outcomes import Outcomes, evaluate_world, paired_worlds
@@ -147,6 +147,60 @@ def test_registry_rejects_leaky_methods_missing_observations_and_holdout(lab, mo
         "basis": "synthetic_unadjusted_usd_v1",
         "sessions": 1,
     }
+
+
+@pytest.mark.parametrize("evidence_exists", [False, True])
+def test_confirmatory_execution_blocks_relabelled_development(
+    lab, tmp_path, monkeypatch, evidence_exists
+):
+    _, _, entries = lab
+    declared = declaration()
+    protocol = register_protocol(
+        tmp_path,
+        declared
+        | {
+            "scope": "confirmatory",
+            "purpose": "research",
+            "replications": declared["replications"] | {"count": len(entries)},
+        },
+        REVISION,
+        LOCK,
+    )
+    datasets = []
+    checks = dict.fromkeys(("PROJECTION", "NATIVE", "G1", "G2", "G3", "G4", "G5"), "PASS")
+    for _, spec, _ in entries:
+        evidence = spec["outcomes"]["manifest_sha256"] if evidence_exists else "0" * 64
+        asset = register_dataset(
+            tmp_path,
+            spec
+            | {
+                "designation": "holdout",
+                "limitations": [],
+                "qualification": {"evidence_sha256": evidence, "checks": checks},
+            },
+            REVISION,
+            LOCK,
+        )
+        datasets.append(asset.name)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Confirmatory execution attempted data access, scoring, or publication")
+
+    for operation in ("open_research", "score", "_invoke", "_prediction", "_same"):
+        monkeypatch.setattr(runner, operation, unexpected)
+    monkeypatch.setattr(outcomes, "_truth", unexpected)
+
+    for illustrative in (False, True):
+        assert execute(
+            tmp_path, protocol.name, datasets, REVISION, LOCK, illustrative=illustrative
+        ) == {
+            "status": "BLOCKED",
+            "reason": (
+                "Confirmatory execution requires independently qualified "
+                "evidence-bound holdout admission"
+            ),
+        }
+    assert {path.name for path in tmp_path.iterdir()} == {"datasets", "protocols"}
 
 
 def test_resume_and_freeze_before_opening_truth(lab, monkeypatch):

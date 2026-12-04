@@ -2,6 +2,8 @@
 
 SDO-06A freezes research protocols and produces reproducible shadow-evaluation reports from qualified synthetic observations. Each dataset is qualified for its declared evidence scope. A completed report does not confer G6 or INVEST-LAB certification. The included development controls exercise the procedure. They carry no holdout evidence or claim about investment performance.
 
+Independent review accepted the method identity, observable input, custody, ranking, outcome, censoring and paired-world comparison conventions described here for engineering procedure and development research.
+
 ## Roles and custody
 
 | Stage | Inputs | Artifact or action |
@@ -14,7 +16,9 @@ SDO-06A freezes research protocols and produces reproducible shadow-evaluation r
 
 Outcome roots, scope designations, mechanism and world mappings, source provenance and reports stay in the evaluator's workspace. The worker receives the projection root, exact expected content hash, fixed method and parameters, and an opaque invocation token. Its filesystem is restricted using the existing Linux Landlock worker. The projection root excludes the original information tape, other treatments, future views, and the evaluator's ledger. On native Windows, the restricted path gives `IsolationUnavailable`. Passing `--illustrative` opts into a separate trusted public-input procedure. It cannot admit a holdout. Keep the evaluator's workspace and all private identities outside any worker root.
 
-The curator supplies the dataset qualification claims and expected native manifest digest from existing admission. Registration records these claims. The evaluator opens and verifies the native artifact only after all methods at all declared cutoffs freeze. It checks exact content provenance, qualified calendar clocks and listing joins, and reconciles available projected closes with the native bars when the experiment requests close inputs. The curator remains responsible for the treatment mapping and scientific evidence scope. A holdout requires Linux, exact declared world count, independent native worlds, and scoped PASS evidence for G1 through G5. Current INVEST-LAB obligations keep this route qualified for procedure only.
+The curator supplies the dataset qualification claims and expected native manifest digest from existing admission. Registration records these claims. For development runs, the evaluator opens and verifies the native artifact only after all methods at all declared cutoffs freeze. It checks exact content provenance, qualified calendar clocks and listing joins, and reconciles available projected closes with the native bars when the experiment requests close inputs. The curator remains responsible for the treatment mapping and scientific evidence scope.
+
+Confirmatory protocols can be recorded as proposals. All confirmatory execution returns **BLOCKED** before dataset admission, scoring or publication. Caller-supplied PASS verdicts, empty limitations and evidence digests cannot establish a holdout cohort. SDO-06B requires evidence-bound admission for an independently qualified, untouched holdout roster before confirmatory use.
 
 Use the reviewed source and dependency revision in the receipt. The unchanged SDO-05B projection representation can be reused with the declared supported validator revisions; changed schema, validator, lock, field scope or content requires a new qualified receipt. Reopening verifies the sealed projection, without repeating full source verification or regenerating histories. Multiple methods reuse one immutable view per cutoff per invocation. Once reopened, the admitted in-memory copy stays fixed even if the file on disk changes. Each new restricted worker independently checks the original content digest.
 
@@ -56,6 +60,8 @@ Use the same dataset roster, protocol and execution mode to resume. The report c
 ## Preserved SDO-05B evidence and continuation
 
 The matched trusted-process results were 32.2875 to 0.0232 s for median simple ranking and freeze, 15.9040 to 0.0199 s for median prediction verification, 0.2476 s for 10 sequential freezes, 0.2028 s for 10 verification calls, and 0.5991 s with 98.02 MiB peak for the 30-session reopen, freeze and verification exercise. These results cover the measured workloads. The laboratory separately measures worker startup and transport, scoring, reopen, publication, outcome work and reporting.
+
+In the original SDO-06A hosted Linux development replay, resuming the final 17 score units spent 7.3401 s in restricted worker startup and transport and 0.0205 s in actual restricted scoring and admitted reading. Batching compatible methods within one cutoff-limited restricted invocation is a potential future optimization. [Original SDO-06A Linux measurement](https://github.com/ivobog/market-synthetic-data-ocean/actions/runs/47413015215/job/145321279177)
 
 S10 stays PASS in its measured scope. S07/S08 stays INCONCLUSIVE with world 001 complete out of 80. Standard cold G5 remains FAIL. Long and scale workloads remain NOT_RUN. Exact historical replay remains INCONCLUSIVE. C08 and C10 retain their recorded limitations, native Windows C11 remains BLOCKED, and complete INVEST-LAB certification remains pending.
 
