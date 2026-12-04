@@ -38,6 +38,13 @@ def verify_checkout(checkout, tag):
         return subprocess.check_output(["git", "-C", str(checkout), *args], text=True).splitlines()
 
     identity = tuple(git("rev-parse", "HEAD", "HEAD^{tree}"))
+    attached = subprocess.run(
+        ["git", "-C", str(checkout), "symbolic-ref", "--quiet", "HEAD"],
+        stdout=subprocess.DEVNULL,
+        check=False,
+    )
+    if attached.returncode != 1:
+        raise ValueError("Use a disposable detached TVIE checkout")
     if identity != REVISIONS[tag] or git("status", "--porcelain", "--untracked-files=no"):
         raise ValueError("Consumer checkout differs from the exact frozen clean candidate")
     return {"tag": tag, "commit": identity[0], "tree": identity[1]}

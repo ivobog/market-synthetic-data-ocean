@@ -6,12 +6,14 @@ import math
 from collections import Counter, defaultdict
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
+from functools import cache
 from pathlib import Path
 from statistics import median
 from zoneinfo import ZoneInfo
 
 from .._contracts import digest, fields, hex_digest, strict_json
 from ..artifacts import ArtifactError, _check_paths, verify_artifact
+from ..calendar import CALENDAR_VERSION, FIRST_DATE, LAST_DATE, CalendarSpec, SessionCalendar
 from ..finance.model import time_from_record
 from ..information.artifacts import validate_public_record
 from ..market.records import BARS
@@ -58,6 +60,12 @@ def read_layout(payload, header):
         csv.writer(canonical, lineterminator="\r\n").writerows(rows)
         require(canonical.getvalue().encode("utf-8") == payload, "Noncanonical CSV bytes")
     return rows[1:]
+
+
+@cache
+def exchange_schedule(mic):
+    spec = CalendarSpec(mic, date(2020, 1, 2), FIRST_DATE, LAST_DATE, CALENDAR_VERSION)
+    return SessionCalendar(spec)
 
 
 def admit(root):
@@ -126,7 +134,7 @@ def admit(root):
             "Snapshot path does not match its identity",
         )
         require(
-            day.weekday() < 5 and row["mic"] in MIC_ALIAS and type(row["index"]) is int,
+            row["mic"] in MIC_ALIAS and type(row["index"]) is int,
             "Invalid qualified session identity",
         )
         if seen[treatment]:
@@ -137,7 +145,7 @@ def admit(root):
         seen[treatment].append((row["index"], day))
         close = time_from_record(row["close"])
         require(
-            close.astimezone(ZoneInfo("America/New_York")).date() == day,
+            close == exchange_schedule(row["mic"]).on(day).close_utc,
             "Closing instant differs from the listed session",
         )
         for key, offset in (("stock_available", 20), ("fund_available", 25), ("evaluation", 30)):
